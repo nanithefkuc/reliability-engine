@@ -1,0 +1,66 @@
+[package]
+name = "reliability-engine"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.93"
+license = "MIT"
+repository = "https://github.com/nanithefkuc/reliability-engine"
+readme = "README.md"
+description = "Reliability-ordered soft-decision decoding engines: Chase, GMD, and Ordered Statistics Decoding (OSD)"
+keywords = ["fec", "error-correction", "osd", "chase", "gmd"]
+categories = ["algorithms", "mathematics", "no-std"]
+include = [
+    "/src/**",
+    "/tests/**",
+    "/benches/*.rs",
+    "/examples/**",
+    "/README.md",
+    "/LICENSE",
+    "/CHANGELOG.md",
+    "/BENCHMARKS.md",
+]
+
+[dependencies]
+fgf = { version = "=4.5.0", default-features = false, features = ["alloc"] }
+gfm = { version = "=2.2.3", default-features = false, features = ["alloc"] }
+softmetric = { version = "=0.1.0", default-features = false }
+linear-code = { version = "=0.2.0", default-features = false, features = ["matrix"] }
+rayon = { version = "1", optional = true }
+
+[dev-dependencies]
+wchannel = { git = "https://github.com/nanithefkuc/wchannel", tag = "v0.2.0" }
+
+[target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
+criterion = { version = "=0.8.2", default-features = false, features = ["cargo_bench_support"] }
+
+[features]
+default = ["std", "simd"]
+std = ["fgf/std", "gfm/std", "softmetric/std", "linear-code/std"]
+simd = ["std", "fgf/simd", "gfm/simd", "softmetric/simd", "linear-code/simd"]
+simd512 = [
+    "simd",
+    "fgf/simd512",
+    "gfm/simd512",
+    "softmetric/simd512",
+    "linear-code/simd512",
+]
+parallel = ["std", "dep:rayon"]
+internals = []
+
+[[bench]]
+name = "decode"
+harness = false
+required-features = ["std", "simd"]
+
+[profile.bench]
+lto = "thin"
+codegen-units = 1
+
+[profile.test]
+opt-level = 1
+lto = "off"
+debug = "line-tables-only"
+
+[package.metadata.docs.rs]
+features = ["simd512", "parallel"]
+rustdoc-args = ["--cfg", "docsrs"]

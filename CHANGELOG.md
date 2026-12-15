@@ -1,0 +1,40 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and releases follow
+[Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [0.1.0] - Unreleased
+
+### Added
+
+- Initial `reliability-engine` Layer-3 crate for reliability-ordered soft-decision
+  decoding (`#![no_std]` + `alloc`, `#![forbid(unsafe_code)]`,
+  `#![warn(missing_docs)]`, MSRV `1.93`, edition `2024`).
+- Feature matrix: `default = ["std", "simd"]`, `std`, `simd`, `simd512`,
+  `parallel` (Rayon batch OSD decoding), and visibility-only `internals`.
+- `reliability_engine::error`: `#[non_exhaustive]` `Error` and `DecodeError<E>`
+  covering geometry overflow, fallible workspace reservation, lower code errors,
+  hard-support infeasibility, empty candidate sets, trial-budget exhaustion, and
+  wrapped inner-decoder fatal errors.
+- `reliability_engine::search`: shared `TrialDisposition`, `Termination`,
+  exact reporting `Score`, and `Limits` (`max_trials`, `min_distance`).
+- `reliability_engine::chase`: reusable-workspace `BinaryDecoder` (Gray-code
+  `AllSubsets` Chase-II and `Prefixes` schedules `All`/`Even`/`Odd`) and
+  `QaryDecoder` (mixed-radix top-symbol odometer) wrapping any
+  `linear_code::decode::UniqueDecoder`.
+- `reliability_engine::gmd`: binary and q-ary Generalized Minimum Distance
+  `Decoder` supporting `Schedule::{ParityMatched, Consecutive}` and
+  `Decision::{Likelihood, Forney}` with exact dyadic Forney certification.
+- `reliability_engine::osd`: binary Ordered Statistics Decoding `Decoder`
+  (`from_generator`, `from_parity_check`, `from_code`) with smaller-rank
+  generator/check-side matroid-dual MRB elimination over `gfm::dense::Ple`,
+  hard `±INFINITY` support enforcement, LUT-accelerated iterative
+  branch-and-bound reprocessing, exact `u64` / 384-bit `DyadicSum` scoring,
+  unpacked and LSB-first packed entry points, and batch decoding
+  (`decode_batch_into`, `parallel`-gated `decode_batch_par_into`).
+- `reliability_engine::internals`: feature-gated route selection, unpruned
+  search, MRB snapshot inspection, bit-domain `gfm::bits::Ple` oracle,
+  exhaustive binary ML reference, and `dyadic_sum_f32` verification helpers.

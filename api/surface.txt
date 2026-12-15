@@ -1,0 +1,580 @@
+pub mod reliability_engine
+pub mod reliability_engine::chase
+pub enum reliability_engine::chase::Pattern
+pub reliability_engine::chase::Pattern::AllSubsets
+pub reliability_engine::chase::Pattern::AllSubsets::positions: usize
+pub reliability_engine::chase::Pattern::Prefixes
+pub reliability_engine::chase::Pattern::Prefixes::positions: usize
+pub reliability_engine::chase::Pattern::Prefixes::step: reliability_engine::chase::PrefixStep
+impl reliability_engine::chase::Pattern
+pub const fn reliability_engine::chase::Pattern::positions(&self) -> usize
+impl core::clone::Clone for reliability_engine::chase::Pattern
+pub fn reliability_engine::chase::Pattern::clone(&self) -> Self
+impl core::cmp::Eq for reliability_engine::chase::Pattern
+impl core::cmp::PartialEq for reliability_engine::chase::Pattern
+pub fn reliability_engine::chase::Pattern::eq(&self, &Self) -> bool
+impl core::fmt::Debug for reliability_engine::chase::Pattern
+pub fn reliability_engine::chase::Pattern::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for reliability_engine::chase::Pattern
+impl core::marker::StructuralPartialEq for reliability_engine::chase::Pattern
+impl core::marker::Freeze for reliability_engine::chase::Pattern
+impl core::marker::Send for reliability_engine::chase::Pattern
+impl core::marker::Sync for reliability_engine::chase::Pattern
+impl core::marker::Unpin for reliability_engine::chase::Pattern
+impl core::marker::UnsafeUnpin for reliability_engine::chase::Pattern
+impl core::panic::unwind_safe::RefUnwindSafe for reliability_engine::chase::Pattern
+impl core::panic::unwind_safe::UnwindSafe for reliability_engine::chase::Pattern
+pub enum reliability_engine::chase::PrefixStep
+pub reliability_engine::chase::PrefixStep::All
+pub reliability_engine::chase::PrefixStep::Even
+pub reliability_engine::chase::PrefixStep::Odd
+impl core::clone::Clone for reliability_engine::chase::PrefixStep
+pub fn reliability_engine::chase::PrefixStep::clone(&self) -> Self
+impl core::cmp::Eq for reliability_engine::chase::PrefixStep
+impl core::cmp::PartialEq for reliability_engine::chase::PrefixStep
+pub fn reliability_engine::chase::PrefixStep::eq(&self, &Self) -> bool
+impl core::fmt::Debug for reliability_engine::chase::PrefixStep
+pub fn reliability_engine::chase::PrefixStep::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for reliability_engine::chase::PrefixStep
+impl core::marker::StructuralPartialEq for reliability_engine::chase::PrefixStep
+impl core::marker::Freeze for reliability_engine::chase::PrefixStep
+impl core::marker::Send for reliability_engine::chase::PrefixStep
+impl core::marker::Sync for reliability_engine::chase::PrefixStep
+impl core::marker::Unpin for reliability_engine::chase::PrefixStep
+impl core::marker::UnsafeUnpin for reliability_engine::chase::PrefixStep
+impl core::panic::unwind_safe::RefUnwindSafe for reliability_engine::chase::PrefixStep
+impl core::panic::unwind_safe::UnwindSafe for reliability_engine::chase::PrefixStep
+pub struct reliability_engine::chase::BinaryConfig
+pub reliability_engine::chase::BinaryConfig::limits: reliability_engine::search::Limits
+pub reliability_engine::chase::BinaryConfig::pattern: reliability_engine::chase::Pattern
+impl reliability_engine::chase::BinaryConfig
+pub const fn reliability_engine::chase::BinaryConfig::chase_ii(usize) -> Self
+pub const fn reliability_engine::chase::BinaryConfig::prefixes(usize, reliability_engine::chase::PrefixStep) -> Self
+pub const fn reliability_engine::chase::BinaryConfig::with_limits(self, reliability_engine::search::Limits) -> Self
+impl core::clone::Clone for reliability_engine::chase::BinaryConfig
+pub fn reliability_engine::chase::BinaryConfig::clone(&self) -> Self
+impl core::cmp::Eq for reliability_engine::chase::BinaryConfig
+impl core::cmp::PartialEq for reliability_engine::chase::BinaryConfig
+pub fn reliability_engine::chase::BinaryConfig::eq(&self, &Self) -> bool
+impl core::fmt::Debug for reliability_engine::chase::BinaryConfig
+pub fn reliability_engine::chase::BinaryConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for reliability_engine::chase::BinaryConfig
+impl core::marker::StructuralPartialEq for reliability_engine::chase::BinaryConfig
+impl core::marker::Freeze for reliability_engine::chase::BinaryConfig
+impl core::marker::Send for reliability_engine::chase::BinaryConfig
+impl core::marker::Sync for reliability_engine::chase::BinaryConfig
+impl core::marker::Unpin for reliability_engine::chase::BinaryConfig
+impl core::marker::UnsafeUnpin for reliability_engine::chase::BinaryConfig
+impl core::panic::unwind_safe::RefUnwindSafe for reliability_engine::chase::BinaryConfig
+impl core::panic::unwind_safe::UnwindSafe for reliability_engine::chase::BinaryConfig
+pub struct reliability_engine::chase::BinaryDecoder<'d, D, P>
+impl<'d, D, P> reliability_engine::chase::BinaryDecoder<'d, D, P> where D: linear_code::decode::UniqueDecoder, <D as linear_code::decode::UniqueDecoder>::Code: linear_code::code::Code<Field = linear_code::code::Gf1>, P: core::ops::function::Fn(&<D as linear_code::decode::UniqueDecoder>::Error) -> reliability_engine::search::TrialDisposition
+pub fn reliability_engine::chase::BinaryDecoder<'d, D, P>::decode_into<L: softmetric::llr::repr::Llr>(&self, &[L], &mut [fgf::field::Elem<linear_code::code::Gf1>], &mut reliability_engine::chase::BinaryWorkspace<D, L>) -> core::result::Result<reliability_engine::chase::Report, reliability_engine::error::DecodeError<<D as linear_code::decode::UniqueDecoder>::Error>>
+pub fn reliability_engine::chase::BinaryDecoder<'d, D, P>::new(&'d D, reliability_engine::chase::BinaryConfig, P) -> Self
+impl<'d, D, P> reliability_engine::chase::BinaryDecoder<'d, D, P> where D: linear_code::decode::UniqueDecoder, <D as linear_code::decode::UniqueDecoder>::Code: linear_code::code::Code<Field = linear_code::code::Gf1>
+pub fn reliability_engine::chase::BinaryDecoder<'d, D, P>::code(&self) -> &'d <D as linear_code::decode::UniqueDecoder>::Code
+pub const fn reliability_engine::chase::BinaryDecoder<'d, D, P>::config(&self) -> reliability_engine::chase::BinaryConfig
+pub const fn reliability_engine::chase::BinaryDecoder<'d, D, P>::decoder(&self) -> &'d D
+pub fn reliability_engine::chase::BinaryDecoder<'d, D, P>::workspace<L: softmetric::llr::repr::Llr>(&self) -> core::result::Result<reliability_engine::chase::BinaryWorkspace<D, L>, reliability_engine::error::DecodeError<<D as linear_code::decode::UniqueDecoder>::Error>>
+impl<D: core::fmt::Debug, P> core::fmt::Debug for reliability_engine::chase::BinaryDecoder<'_, D, P>
+pub fn reliability_engine::chase::BinaryDecoder<'_, D, P>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'d, D, P> core::marker::Freeze for reliability_engine::chase::BinaryDecoder<'d, D, P> where &'d D: core::marker::Freeze, P: core::marker::Freeze
+impl<'d, D, P> core::marker::Send for reliability_engine::chase::BinaryDecoder<'d, D, P> where &'d D: core::marker::Send, P: core::marker::Send
+impl<'d, D, P> core::marker::Sync for reliability_engine::chase::BinaryDecoder<'d, D, P> where &'d D: core::marker::Sync, P: core::marker::Sync
+impl<'d, D, P> core::marker::Unpin for reliability_engine::chase::BinaryDecoder<'d, D, P> where &'d D: core::marker::Unpin, P: core::marker::Unpin
+impl<'d, D, P> core::marker::UnsafeUnpin for reliability_engine::chase::BinaryDecoder<'d, D, P> where &'d D: core::marker::UnsafeUnpin, P: core::marker::UnsafeUnpin
+impl<'d, D, P> core::panic::unwind_safe::RefUnwindSafe for reliability_engine::chase::BinaryDecoder<'d, D, P> where &'d D: core::panic::unwind_safe::RefUnwindSafe, P: core::panic::unwind_safe::RefUnwindSafe
+impl<'d, D, P> core::panic::unwind_safe::UnwindSafe for reliability_engine::chase::BinaryDecoder<'d, D, P> where &'d D: core::panic::unwind_safe::UnwindSafe, P: core::panic::unwind_safe::UnwindSafe
+pub struct reliability_engine::chase::BinaryWorkspace<D: linear_code::decode::UniqueDecoder, L>
+impl<D: linear_code::decode::UniqueDecoder, L> core::fmt::Debug for reliability_engine::chase::BinaryWorkspace<D, L>
+pub fn reliability_engine::chase::BinaryWorkspace<D, L>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<D, L> core::marker::Freeze for reliability_engine::chase::BinaryWorkspace<D, L> where <D as linear_code::decode::UniqueDecoder>::Workspace: core::marker::Freeze, core::marker::PhantomData<L>: core::marker::Freeze
+impl<D, L> core::marker::Send for reliability_engine::chase::BinaryWorkspace<D, L> where <D as linear_code::decode::UniqueDecoder>::Workspace: core::marker::Send, core::marker::PhantomData<L>: core::marker::Send
+impl<D, L> core::marker::Sync for reliability_engine::chase::BinaryWorkspace<D, L> where <D as linear_code::decode::UniqueDecoder>::Workspace: core::marker::Sync, core::marker::PhantomData<L>: core::marker::Sync
+impl<D, L> core::marker::Unpin for reliability_engine::chase::BinaryWorkspace<D, L> where <D as linear_code::decode::UniqueDecoder>::Workspace: core::marker::Unpin, core::marker::PhantomData<L>: core::marker::Unpin
+impl<D, L> core::marker::UnsafeUnpin for reliability_engine::chase::BinaryWorkspace<D, L> where <D as linear_code::decode::UniqueDecoder>::Workspace: core::marker::UnsafeUnpin, core::marker::PhantomData<L>: core::marker::UnsafeUnpin
+impl<D, L> core::panic::unwind_safe::RefUnwindSafe for reliability_engine::chase::BinaryWorkspace<D, L> where <D as linear_code::decode::UniqueDecoder>::Workspace: core::panic::unwind_safe::RefUnwindSafe, core::marker::PhantomData<L>: core::panic::unwind_safe::RefUnwindSafe
+impl<D, L> core::panic::unwind_safe::UnwindSafe for reliability_engine::chase::BinaryWorkspace<D, L> where <D as linear_code::decode::UniqueDecoder>::Workspace: core::panic::unwind_safe::UnwindSafe, core::marker::PhantomData<L>: core::panic::unwind_safe::UnwindSafe
+pub struct reliability_engine::chase::QaryConfig
+pub reliability_engine::chase::QaryConfig::limits: reliability_engine::search::Limits
+pub reliability_engine::chase::QaryConfig::positions: usize
+pub reliability_engine::chase::QaryConfig::retained_symbols: core::num::nonzero::NonZeroUsize
+impl reliability_engine::chase::QaryConfig
+pub const fn reliability_engine::chase::QaryConfig::new(usize, core::num::nonzero::NonZeroUsize) -> Self
+pub const fn reliability_engine::chase::QaryConfig::with_limits(self, reliability_engine::search::Limits) -> Self
+impl core::clone::Clone for reliability_engine::chase::QaryConfig
+pub fn reliability_engine::chase::QaryConfig::clone(&self) -> Self
+impl core::cmp::Eq for reliability_engine::chase::QaryConfig
+impl core::cmp::PartialEq for reliability_engine::chase::QaryConfig
+pub fn reliability_engine::chase::QaryConfig::eq(&self, &Self) -> bool
+impl core::fmt::Debug for reliability_engine::chase::QaryConfig
+pub fn reliability_engine::chase::QaryConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for reliability_engine::chase::QaryConfig
+impl core::marker::StructuralPartialEq for reliability_engine::chase::QaryConfig
+impl core::marker::Freeze for reliability_engine::chase::QaryConfig
+impl core::marker::Send for reliability_engine::chase::QaryConfig
+impl core::marker::Sync for reliability_engine::chase::QaryConfig
+impl core::marker::Unpin for reliability_engine::chase::QaryConfig
+impl core::marker::UnsafeUnpin for reliability_engine::chase::QaryConfig
+impl core::panic::unwind_safe::RefUnwindSafe for reliability_engine::chase::QaryConfig
+impl core::panic::unwind_safe::UnwindSafe for reliability_engine::chase::QaryConfig
+pub struct reliability_engine::chase::QaryDecoder<'d, D, P>
+impl<'d, D, P> reliability_engine::chase::QaryDecoder<'d, D, P> where D: linear_code::decode::UniqueDecoder, P: core::ops::function::Fn(&<D as linear_code::decode::UniqueDecoder>::Error) -> reliability_engine::search::TrialDisposition
+pub fn reliability_engine::chase::QaryDecoder<'d, D, P>::decode_into(&self, softmetric::qary::view::QaryView<'_, <<D as linear_code::decode::UniqueDecoder>::Code as linear_code::code::Code>::Field>, &mut [fgf::field::Elem<<<D as linear_code::decode::UniqueDecoder>::Code as linear_code::code::Code>::Field>], &mut reliability_engine::chase::QaryWorkspace<D>) -> core::result::Result<reliability_engine::chase::Report, reliability_engine::error::DecodeError<<D as linear_code::decode::UniqueDecoder>::Error>>
+pub fn reliability_engine::chase::QaryDecoder<'d, D, P>::new(&'d D, reliability_engine::chase::QaryConfig, P) -> Self
+impl<'d, D, P> reliability_engine::chase::QaryDecoder<'d, D, P> where D: linear_code::decode::UniqueDecoder
+pub fn reliability_engine::chase::QaryDecoder<'d, D, P>::code(&self) -> &'d <D as linear_code::decode::UniqueDecoder>::Code
+pub const fn reliability_engine::chase::QaryDecoder<'d, D, P>::config(&self) -> reliability_engine::chase::QaryConfig
+pub const fn reliability_engine::chase::QaryDecoder<'d, D, P>::decoder(&self) -> &'d D
+pub fn reliability_engine::chase::QaryDecoder<'d, D, P>::workspace(&self) -> core::result::Result<reliability_engine::chase::QaryWorkspace<D>, reliability_engine::error::DecodeError<<D as linear_code::decode::UniqueDecoder>::Error>>
+impl<D: core::fmt::Debug, P> core::fmt::Debug for reliability_engine::chase::QaryDecoder<'_, D, P>
+pub fn reliability_engine::chase::QaryDecoder<'_, D, P>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'d, D, P> core::marker::Freeze for reliability_engine::chase::QaryDecoder<'d, D, P> where &'d D: core::marker::Freeze, P: core::marker::Freeze
+impl<'d, D, P> core::marker::Send for reliability_engine::chase::QaryDecoder<'d, D, P> where &'d D: core::marker::Send, P: core::marker::Send
+impl<'d, D, P> core::marker::Sync for reliability_engine::chase::QaryDecoder<'d, D, P> where &'d D: core::marker::Sync, P: core::marker::Sync
+impl<'d, D, P> core::marker::Unpin for reliability_engine::chase::QaryDecoder<'d, D, P> where &'d D: core::marker::Unpin, P: core::marker::Unpin
+impl<'d, D, P> core::marker::UnsafeUnpin for reliability_engine::chase::QaryDecoder<'d, D, P> where &'d D: core::marker::UnsafeUnpin, P: core::marker::UnsafeUnpin
+impl<'d, D, P> core::panic::unwind_safe::RefUnwindSafe for reliability_engine::chase::QaryDecoder<'d, D, P> where &'d D: core::panic::unwind_safe::RefUnwindSafe, P: core::panic::unwind_safe::RefUnwindSafe
+impl<'d, D, P> core::panic::unwind_safe::UnwindSafe for reliability_engine::chase::QaryDecoder<'d, D, P> where &'d D: core::panic::unwind_safe::UnwindSafe, P: core::panic::unwind_safe::UnwindSafe
+pub struct reliability_engine::chase::QaryWorkspace<D: linear_code::decode::UniqueDecoder>
+impl<D: linear_code::decode::UniqueDecoder> core::fmt::Debug for reliability_engine::chase::QaryWorkspace<D>
+pub fn reliability_engine::chase::QaryWorkspace<D>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<D> core::marker::Freeze for reliability_engine::chase::QaryWorkspace<D> where QaryObsCache<<<D as linear_code::decode::UniqueDecoder>::Code as linear_code::code::Code>::Field>: core::marker::Freeze, alloc::vec::Vec<fgf::field::Elem<<<D as linear_code::decode::UniqueDecoder>::Code as linear_code::code::Code>::Field>>: core::marker::Freeze + core::marker::Freeze + core::marker::Freeze + core::marker::Freeze, <D as linear_code::decode::UniqueDecoder>::Workspace: core::marker::Freeze
+impl<D> core::marker::Send for reliability_engine::chase::QaryWorkspace<D> where QaryObsCache<<<D as linear_code::decode::UniqueDecoder>::Code as linear_code::code::Code>::Field>: core::marker::Send, alloc::vec::Vec<fgf::field::Elem<<<D as linear_code::decode::UniqueDecoder>::Code as linear_code::code::Code>::Field>>: core::marker::Send + core::marker::Send + core::marker::Send + core::marker::Send, <D as linear_code::decode::UniqueDecoder>::Workspace: core::marker::Send
+impl<D> core::marker::Sync for reliability_engine::chase::QaryWorkspace<D> where QaryObsCache<<<D as linear_code::decode::UniqueDecoder>::Code as linear_code::code::Code>::Field>: core::marker::Sync, alloc::vec::Vec<fgf::field::Elem<<<D as linear_code::decode::UniqueDecoder>::Code as linear_code::code::Code>::Field>>: core::marker::Sync + core::marker::Sync + core::marker::Sync + core::marker::Sync, <D as linear_code::decode::UniqueDecoder>::Workspace: core::marker::Sync
+impl<D> core::marker::Unpin for reliability_engine::chase::QaryWorkspace<D> where QaryObsCache<<<D as linear_code::decode::UniqueDecoder>::Code as linear_code::code::Code>::Field>: core::marker::Unpin, alloc::vec::Vec<fgf::field::Elem<<<D as linear_code::decode::UniqueDecoder>::Code as linear_code::code::Code>::Field>>: core::marker::Unpin + core::marker::Unpin + core::marker::Unpin + core::marker::Unpin, <D as linear_code::decode::UniqueDecoder>::Workspace: core::marker::Unpin
+impl<D> core::marker::UnsafeUnpin for reliability_engine::chase::QaryWorkspace<D> where QaryObsCache<<<D as linear_code::decode::UniqueDecoder>::Code as linear_code::code::Code>::Field>: core::marker::UnsafeUnpin, alloc::vec::Vec<fgf::field::Elem<<<D as linear_code::decode::UniqueDecoder>::Code as linear_code::code::Code>::Field>>: core::marker::UnsafeUnpin + core::marker::UnsafeUnpin + core::marker::UnsafeUnpin + core::marker::UnsafeUnpin, <D as linear_code::decode::UniqueDecoder>::Workspace: core::marker::UnsafeUnpin
+impl<D> core::panic::unwind_safe::RefUnwindSafe for reliability_engine::chase::QaryWorkspace<D> where QaryObsCache<<<D as linear_code::decode::UniqueDecoder>::Code as linear_code::code::Code>::Field>: core::panic::unwind_safe::RefUnwindSafe, alloc::vec::Vec<fgf::field::Elem<<<D as linear_code::decode::UniqueDecoder>::Code as linear_code::code::Code>::Field>>: core::panic::unwind_safe::RefUnwindSafe + core::panic::unwind_safe::RefUnwindSafe + core::panic::unwind_safe::RefUnwindSafe + core::panic::unwind_safe::RefUnwindSafe, <D as linear_code::decode::UniqueDecoder>::Workspace: core::panic::unwind_safe::RefUnwindSafe
+impl<D> core::panic::unwind_safe::UnwindSafe for reliability_engine::chase::QaryWorkspace<D> where QaryObsCache<<<D as linear_code::decode::UniqueDecoder>::Code as linear_code::code::Code>::Field>: core::panic::unwind_safe::UnwindSafe, alloc::vec::Vec<fgf::field::Elem<<<D as linear_code::decode::UniqueDecoder>::Code as linear_code::code::Code>::Field>>: core::panic::unwind_safe::UnwindSafe + core::panic::unwind_safe::UnwindSafe + core::panic::unwind_safe::UnwindSafe + core::panic::unwind_safe::UnwindSafe, <D as linear_code::decode::UniqueDecoder>::Workspace: core::panic::unwind_safe::UnwindSafe
+pub struct reliability_engine::chase::Report
+pub reliability_engine::chase::Report::active_positions: usize
+pub reliability_engine::chase::Report::attempted_trials: usize
+pub reliability_engine::chase::Report::certified_ml: bool
+pub reliability_engine::chase::Report::decoder_hits: usize
+pub reliability_engine::chase::Report::score: reliability_engine::search::Score
+pub reliability_engine::chase::Report::supported_candidates: usize
+pub reliability_engine::chase::Report::termination: reliability_engine::search::Termination
+pub reliability_engine::chase::Report::winning_perturbation: usize
+impl core::clone::Clone for reliability_engine::chase::Report
+pub fn reliability_engine::chase::Report::clone(&self) -> Self
+impl core::cmp::PartialEq for reliability_engine::chase::Report
+pub fn reliability_engine::chase::Report::eq(&self, &Self) -> bool
+impl core::fmt::Debug for reliability_engine::chase::Report
+pub fn reliability_engine::chase::Report::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for reliability_engine::chase::Report
+impl core::marker::StructuralPartialEq for reliability_engine::chase::Report
+impl core::marker::Freeze for reliability_engine::chase::Report
+impl core::marker::Send for reliability_engine::chase::Report
+impl core::marker::Sync for reliability_engine::chase::Report
+impl core::marker::Unpin for reliability_engine::chase::Report
+impl core::marker::UnsafeUnpin for reliability_engine::chase::Report
+impl core::panic::unwind_safe::RefUnwindSafe for reliability_engine::chase::Report
+impl core::panic::unwind_safe::UnwindSafe for reliability_engine::chase::Report
+pub mod reliability_engine::error
+#[non_exhaustive] pub enum reliability_engine::error::DecodeError<E>
+pub reliability_engine::error::DecodeError::Engine(reliability_engine::error::Error)
+pub reliability_engine::error::DecodeError::Inner(E)
+impl<E: core::clone::Clone> core::clone::Clone for reliability_engine::error::DecodeError<E>
+pub fn reliability_engine::error::DecodeError<E>::clone(&self) -> Self
+impl<E: core::cmp::Eq> core::cmp::Eq for reliability_engine::error::DecodeError<E>
+impl<E: core::cmp::PartialEq> core::cmp::PartialEq for reliability_engine::error::DecodeError<E>
+pub fn reliability_engine::error::DecodeError<E>::eq(&self, &Self) -> bool
+impl<E: core::cmp::PartialEq> core::marker::StructuralPartialEq for reliability_engine::error::DecodeError<E>
+impl<E: core::error::Error + 'static> core::error::Error for reliability_engine::error::DecodeError<E>
+pub fn reliability_engine::error::DecodeError<E>::source(&self) -> core::option::Option<&(dyn core::error::Error + 'static)>
+impl<E: core::fmt::Debug> core::fmt::Debug for reliability_engine::error::DecodeError<E>
+pub fn reliability_engine::error::DecodeError<E>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<E: core::fmt::Display> core::fmt::Display for reliability_engine::error::DecodeError<E>
+pub fn reliability_engine::error::DecodeError<E>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<E> core::convert::From<reliability_engine::error::Error> for reliability_engine::error::DecodeError<E>
+pub fn reliability_engine::error::DecodeError<E>::from(reliability_engine::error::Error) -> Self
+impl<E> core::marker::Freeze for reliability_engine::error::DecodeError<E> where E: core::marker::Freeze
+impl<E> core::marker::Send for reliability_engine::error::DecodeError<E> where E: core::marker::Send
+impl<E> core::marker::Sync for reliability_engine::error::DecodeError<E> where E: core::marker::Sync
+impl<E> core::marker::Unpin for reliability_engine::error::DecodeError<E> where E: core::marker::Unpin
+impl<E> core::marker::UnsafeUnpin for reliability_engine::error::DecodeError<E> where E: core::marker::UnsafeUnpin
+impl<E> core::panic::unwind_safe::RefUnwindSafe for reliability_engine::error::DecodeError<E> where E: core::panic::unwind_safe::RefUnwindSafe
+impl<E> core::panic::unwind_safe::UnwindSafe for reliability_engine::error::DecodeError<E> where E: core::panic::unwind_safe::UnwindSafe
+#[non_exhaustive] pub enum reliability_engine::error::Error
+pub reliability_engine::error::Error::BudgetExhausted
+pub reliability_engine::error::Error::BudgetExhausted::attempted: usize
+pub reliability_engine::error::Error::Code(linear_code::error::CodeError)
+pub reliability_engine::error::Error::EmptySupport
+pub reliability_engine::error::Error::EmptySupport::coordinate: usize
+pub reliability_engine::error::Error::GeometryOverflow
+pub reliability_engine::error::Error::GeometryOverflow::cols: usize
+pub reliability_engine::error::Error::GeometryOverflow::rows: usize
+pub reliability_engine::error::Error::NoCandidate
+pub reliability_engine::error::Error::ReserveFailed
+pub reliability_engine::error::Error::ReserveFailed::bytes: usize
+impl core::clone::Clone for reliability_engine::error::Error
+pub fn reliability_engine::error::Error::clone(&self) -> Self
+impl core::cmp::Eq for reliability_engine::error::Error
+impl core::cmp::PartialEq for reliability_engine::error::Error
+pub fn reliability_engine::error::Error::eq(&self, &Self) -> bool
+impl core::convert::From<gfm::error::CapacityError> for reliability_engine::error::Error
+pub fn reliability_engine::error::Error::from(gfm::error::CapacityError) -> Self
+impl core::convert::From<linear_code::error::CodeError> for reliability_engine::error::Error
+pub fn reliability_engine::error::Error::from(linear_code::error::CodeError) -> Self
+impl core::error::Error for reliability_engine::error::Error
+pub fn reliability_engine::error::Error::source(&self) -> core::option::Option<&(dyn core::error::Error + 'static)>
+impl core::fmt::Debug for reliability_engine::error::Error
+pub fn reliability_engine::error::Error::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for reliability_engine::error::Error
+pub fn reliability_engine::error::Error::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for reliability_engine::error::Error
+impl<E> core::convert::From<reliability_engine::error::Error> for reliability_engine::error::DecodeError<E>
+pub fn reliability_engine::error::DecodeError<E>::from(reliability_engine::error::Error) -> Self
+impl core::marker::Freeze for reliability_engine::error::Error
+impl core::marker::Send for reliability_engine::error::Error
+impl core::marker::Sync for reliability_engine::error::Error
+impl core::marker::Unpin for reliability_engine::error::Error
+impl core::marker::UnsafeUnpin for reliability_engine::error::Error
+impl core::panic::unwind_safe::RefUnwindSafe for reliability_engine::error::Error
+impl core::panic::unwind_safe::UnwindSafe for reliability_engine::error::Error
+pub mod reliability_engine::gmd
+pub enum reliability_engine::gmd::Decision
+pub reliability_engine::gmd::Decision::Forney
+pub reliability_engine::gmd::Decision::Forney::threshold: f32
+pub reliability_engine::gmd::Decision::Likelihood
+impl core::clone::Clone for reliability_engine::gmd::Decision
+pub fn reliability_engine::gmd::Decision::clone(&self) -> Self
+impl core::cmp::PartialEq for reliability_engine::gmd::Decision
+pub fn reliability_engine::gmd::Decision::eq(&self, &Self) -> bool
+impl core::default::Default for reliability_engine::gmd::Decision
+pub fn reliability_engine::gmd::Decision::default() -> Self
+impl core::fmt::Debug for reliability_engine::gmd::Decision
+pub fn reliability_engine::gmd::Decision::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for reliability_engine::gmd::Decision
+impl core::marker::StructuralPartialEq for reliability_engine::gmd::Decision
+impl core::marker::Freeze for reliability_engine::gmd::Decision
+impl core::marker::Send for reliability_engine::gmd::Decision
+impl core::marker::Sync for reliability_engine::gmd::Decision
+impl core::marker::Unpin for reliability_engine::gmd::Decision
+impl core::marker::UnsafeUnpin for reliability_engine::gmd::Decision
+impl core::panic::unwind_safe::RefUnwindSafe for reliability_engine::gmd::Decision
+impl core::panic::unwind_safe::UnwindSafe for reliability_engine::gmd::Decision
+pub enum reliability_engine::gmd::Schedule
+pub reliability_engine::gmd::Schedule::Consecutive
+pub reliability_engine::gmd::Schedule::Consecutive::max_erasures: usize
+pub reliability_engine::gmd::Schedule::ParityMatched
+pub reliability_engine::gmd::Schedule::ParityMatched::include_zero: bool
+pub reliability_engine::gmd::Schedule::ParityMatched::min_distance: core::num::nonzero::NonZeroUsize
+impl core::clone::Clone for reliability_engine::gmd::Schedule
+pub fn reliability_engine::gmd::Schedule::clone(&self) -> Self
+impl core::cmp::Eq for reliability_engine::gmd::Schedule
+impl core::cmp::PartialEq for reliability_engine::gmd::Schedule
+pub fn reliability_engine::gmd::Schedule::eq(&self, &Self) -> bool
+impl core::fmt::Debug for reliability_engine::gmd::Schedule
+pub fn reliability_engine::gmd::Schedule::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for reliability_engine::gmd::Schedule
+impl core::marker::StructuralPartialEq for reliability_engine::gmd::Schedule
+impl core::marker::Freeze for reliability_engine::gmd::Schedule
+impl core::marker::Send for reliability_engine::gmd::Schedule
+impl core::marker::Sync for reliability_engine::gmd::Schedule
+impl core::marker::Unpin for reliability_engine::gmd::Schedule
+impl core::marker::UnsafeUnpin for reliability_engine::gmd::Schedule
+impl core::panic::unwind_safe::RefUnwindSafe for reliability_engine::gmd::Schedule
+impl core::panic::unwind_safe::UnwindSafe for reliability_engine::gmd::Schedule
+pub struct reliability_engine::gmd::BinaryWorkspace<D: linear_code::decode::UniqueDecoder, L>
+impl<D: linear_code::decode::UniqueDecoder, L> core::fmt::Debug for reliability_engine::gmd::BinaryWorkspace<D, L>
+pub fn reliability_engine::gmd::BinaryWorkspace<D, L>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<D, L> core::marker::Freeze for reliability_engine::gmd::BinaryWorkspace<D, L> where <D as linear_code::decode::UniqueDecoder>::Workspace: core::marker::Freeze, core::marker::PhantomData<fn() -> L>: core::marker::Freeze
+impl<D, L> core::marker::Send for reliability_engine::gmd::BinaryWorkspace<D, L> where <D as linear_code::decode::UniqueDecoder>::Workspace: core::marker::Send, core::marker::PhantomData<fn() -> L>: core::marker::Send
+impl<D, L> core::marker::Sync for reliability_engine::gmd::BinaryWorkspace<D, L> where <D as linear_code::decode::UniqueDecoder>::Workspace: core::marker::Sync, core::marker::PhantomData<fn() -> L>: core::marker::Sync
+impl<D, L> core::marker::Unpin for reliability_engine::gmd::BinaryWorkspace<D, L> where <D as linear_code::decode::UniqueDecoder>::Workspace: core::marker::Unpin, core::marker::PhantomData<fn() -> L>: core::marker::Unpin
+impl<D, L> core::marker::UnsafeUnpin for reliability_engine::gmd::BinaryWorkspace<D, L> where <D as linear_code::decode::UniqueDecoder>::Workspace: core::marker::UnsafeUnpin, core::marker::PhantomData<fn() -> L>: core::marker::UnsafeUnpin
+impl<D, L> core::panic::unwind_safe::RefUnwindSafe for reliability_engine::gmd::BinaryWorkspace<D, L> where <D as linear_code::decode::UniqueDecoder>::Workspace: core::panic::unwind_safe::RefUnwindSafe, core::marker::PhantomData<fn() -> L>: core::panic::unwind_safe::RefUnwindSafe
+impl<D, L> core::panic::unwind_safe::UnwindSafe for reliability_engine::gmd::BinaryWorkspace<D, L> where <D as linear_code::decode::UniqueDecoder>::Workspace: core::panic::unwind_safe::UnwindSafe, core::marker::PhantomData<fn() -> L>: core::panic::unwind_safe::UnwindSafe
+pub struct reliability_engine::gmd::Config
+pub reliability_engine::gmd::Config::decision: reliability_engine::gmd::Decision
+pub reliability_engine::gmd::Config::limits: reliability_engine::search::Limits
+pub reliability_engine::gmd::Config::schedule: reliability_engine::gmd::Schedule
+impl reliability_engine::gmd::Config
+pub const fn reliability_engine::gmd::Config::new(reliability_engine::gmd::Schedule) -> Self
+pub const fn reliability_engine::gmd::Config::with_decision(self, reliability_engine::gmd::Decision) -> Self
+pub const fn reliability_engine::gmd::Config::with_limits(self, reliability_engine::search::Limits) -> Self
+impl core::clone::Clone for reliability_engine::gmd::Config
+pub fn reliability_engine::gmd::Config::clone(&self) -> Self
+impl core::cmp::PartialEq for reliability_engine::gmd::Config
+pub fn reliability_engine::gmd::Config::eq(&self, &Self) -> bool
+impl core::fmt::Debug for reliability_engine::gmd::Config
+pub fn reliability_engine::gmd::Config::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for reliability_engine::gmd::Config
+impl core::marker::StructuralPartialEq for reliability_engine::gmd::Config
+impl core::marker::Freeze for reliability_engine::gmd::Config
+impl core::marker::Send for reliability_engine::gmd::Config
+impl core::marker::Sync for reliability_engine::gmd::Config
+impl core::marker::Unpin for reliability_engine::gmd::Config
+impl core::marker::UnsafeUnpin for reliability_engine::gmd::Config
+impl core::panic::unwind_safe::RefUnwindSafe for reliability_engine::gmd::Config
+impl core::panic::unwind_safe::UnwindSafe for reliability_engine::gmd::Config
+pub struct reliability_engine::gmd::Decoder<'d, D: linear_code::decode::UniqueDecoder, P>
+impl<'d, D: linear_code::decode::UniqueDecoder, P> reliability_engine::gmd::Decoder<'d, D, P>
+pub fn reliability_engine::gmd::Decoder<'d, D, P>::binary_workspace<L: softmetric::llr::repr::Llr>(&self) -> core::result::Result<reliability_engine::gmd::BinaryWorkspace<D, L>, reliability_engine::error::DecodeError<<D as linear_code::decode::UniqueDecoder>::Error>> where <D as linear_code::decode::UniqueDecoder>::Code: linear_code::code::Code<Field = linear_code::code::Gf1>
+pub fn reliability_engine::gmd::Decoder<'d, D, P>::code(&self) -> &<D as linear_code::decode::UniqueDecoder>::Code
+pub const fn reliability_engine::gmd::Decoder<'d, D, P>::config(&self) -> &reliability_engine::gmd::Config
+pub fn reliability_engine::gmd::Decoder<'d, D, P>::decode_binary_into<L: softmetric::llr::repr::Llr>(&self, &[L], &mut [linear_code::code::Symbol<<D as linear_code::decode::UniqueDecoder>::Code>], &mut reliability_engine::gmd::BinaryWorkspace<D, L>) -> core::result::Result<reliability_engine::gmd::Report, reliability_engine::error::DecodeError<<D as linear_code::decode::UniqueDecoder>::Error>> where <D as linear_code::decode::UniqueDecoder>::Code: linear_code::code::Code<Field = linear_code::code::Gf1>, P: core::ops::function::Fn(&<D as linear_code::decode::UniqueDecoder>::Error) -> reliability_engine::search::TrialDisposition
+pub fn reliability_engine::gmd::Decoder<'d, D, P>::new(&'d D, reliability_engine::gmd::Config, P) -> Self where P: core::ops::function::Fn(&<D as linear_code::decode::UniqueDecoder>::Error) -> reliability_engine::search::TrialDisposition
+impl<'d, D: linear_code::decode::UniqueDecoder, P> reliability_engine::gmd::Decoder<'d, D, P>
+pub fn reliability_engine::gmd::Decoder<'d, D, P>::decode_qary_into(&self, softmetric::qary::view::QaryView<'_, <<D as linear_code::decode::UniqueDecoder>::Code as linear_code::code::Code>::Field>, &mut [linear_code::code::Symbol<<D as linear_code::decode::UniqueDecoder>::Code>], &mut reliability_engine::gmd::QaryWorkspace<D>) -> core::result::Result<reliability_engine::gmd::Report, reliability_engine::error::DecodeError<<D as linear_code::decode::UniqueDecoder>::Error>> where P: core::ops::function::Fn(&<D as linear_code::decode::UniqueDecoder>::Error) -> reliability_engine::search::TrialDisposition
+pub fn reliability_engine::gmd::Decoder<'d, D, P>::qary_workspace(&self) -> core::result::Result<reliability_engine::gmd::QaryWorkspace<D>, reliability_engine::error::DecodeError<<D as linear_code::decode::UniqueDecoder>::Error>>
+impl<D: linear_code::decode::UniqueDecoder, P: core::clone::Clone> core::clone::Clone for reliability_engine::gmd::Decoder<'_, D, P>
+pub fn reliability_engine::gmd::Decoder<'_, D, P>::clone(&self) -> Self
+impl<D: linear_code::decode::UniqueDecoder, P: core::marker::Copy> core::marker::Copy for reliability_engine::gmd::Decoder<'_, D, P>
+impl<D: linear_code::decode::UniqueDecoder, P> core::fmt::Debug for reliability_engine::gmd::Decoder<'_, D, P>
+pub fn reliability_engine::gmd::Decoder<'_, D, P>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'d, D, P> core::marker::Freeze for reliability_engine::gmd::Decoder<'d, D, P> where &'d D: core::marker::Freeze, P: core::marker::Freeze
+impl<'d, D, P> core::marker::Send for reliability_engine::gmd::Decoder<'d, D, P> where &'d D: core::marker::Send, P: core::marker::Send
+impl<'d, D, P> core::marker::Sync for reliability_engine::gmd::Decoder<'d, D, P> where &'d D: core::marker::Sync, P: core::marker::Sync
+impl<'d, D, P> core::marker::Unpin for reliability_engine::gmd::Decoder<'d, D, P> where &'d D: core::marker::Unpin, P: core::marker::Unpin
+impl<'d, D, P> core::marker::UnsafeUnpin for reliability_engine::gmd::Decoder<'d, D, P> where &'d D: core::marker::UnsafeUnpin, P: core::marker::UnsafeUnpin
+impl<'d, D, P> core::panic::unwind_safe::RefUnwindSafe for reliability_engine::gmd::Decoder<'d, D, P> where &'d D: core::panic::unwind_safe::RefUnwindSafe, P: core::panic::unwind_safe::RefUnwindSafe
+impl<'d, D, P> core::panic::unwind_safe::UnwindSafe for reliability_engine::gmd::Decoder<'d, D, P> where &'d D: core::panic::unwind_safe::UnwindSafe, P: core::panic::unwind_safe::UnwindSafe
+pub struct reliability_engine::gmd::QaryWorkspace<D: linear_code::decode::UniqueDecoder>
+impl<D: linear_code::decode::UniqueDecoder> core::fmt::Debug for reliability_engine::gmd::QaryWorkspace<D>
+pub fn reliability_engine::gmd::QaryWorkspace<D>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<D> core::marker::Freeze for reliability_engine::gmd::QaryWorkspace<D> where QaryObsCache<<<D as linear_code::decode::UniqueDecoder>::Code as linear_code::code::Code>::Field>: core::marker::Freeze, alloc::vec::Vec<fgf::field::Elem<<<D as linear_code::decode::UniqueDecoder>::Code as linear_code::code::Code>::Field>>: core::marker::Freeze + core::marker::Freeze, <D as linear_code::decode::UniqueDecoder>::Workspace: core::marker::Freeze
+impl<D> core::marker::Send for reliability_engine::gmd::QaryWorkspace<D> where QaryObsCache<<<D as linear_code::decode::UniqueDecoder>::Code as linear_code::code::Code>::Field>: core::marker::Send, alloc::vec::Vec<fgf::field::Elem<<<D as linear_code::decode::UniqueDecoder>::Code as linear_code::code::Code>::Field>>: core::marker::Send + core::marker::Send, <D as linear_code::decode::UniqueDecoder>::Workspace: core::marker::Send
+impl<D> core::marker::Sync for reliability_engine::gmd::QaryWorkspace<D> where QaryObsCache<<<D as linear_code::decode::UniqueDecoder>::Code as linear_code::code::Code>::Field>: core::marker::Sync, alloc::vec::Vec<fgf::field::Elem<<<D as linear_code::decode::UniqueDecoder>::Code as linear_code::code::Code>::Field>>: core::marker::Sync + core::marker::Sync, <D as linear_code::decode::UniqueDecoder>::Workspace: core::marker::Sync
+impl<D> core::marker::Unpin for reliability_engine::gmd::QaryWorkspace<D> where QaryObsCache<<<D as linear_code::decode::UniqueDecoder>::Code as linear_code::code::Code>::Field>: core::marker::Unpin, alloc::vec::Vec<fgf::field::Elem<<<D as linear_code::decode::UniqueDecoder>::Code as linear_code::code::Code>::Field>>: core::marker::Unpin + core::marker::Unpin, <D as linear_code::decode::UniqueDecoder>::Workspace: core::marker::Unpin
+impl<D> core::marker::UnsafeUnpin for reliability_engine::gmd::QaryWorkspace<D> where QaryObsCache<<<D as linear_code::decode::UniqueDecoder>::Code as linear_code::code::Code>::Field>: core::marker::UnsafeUnpin, alloc::vec::Vec<fgf::field::Elem<<<D as linear_code::decode::UniqueDecoder>::Code as linear_code::code::Code>::Field>>: core::marker::UnsafeUnpin + core::marker::UnsafeUnpin, <D as linear_code::decode::UniqueDecoder>::Workspace: core::marker::UnsafeUnpin
+impl<D> core::panic::unwind_safe::RefUnwindSafe for reliability_engine::gmd::QaryWorkspace<D> where QaryObsCache<<<D as linear_code::decode::UniqueDecoder>::Code as linear_code::code::Code>::Field>: core::panic::unwind_safe::RefUnwindSafe, alloc::vec::Vec<fgf::field::Elem<<<D as linear_code::decode::UniqueDecoder>::Code as linear_code::code::Code>::Field>>: core::panic::unwind_safe::RefUnwindSafe + core::panic::unwind_safe::RefUnwindSafe, <D as linear_code::decode::UniqueDecoder>::Workspace: core::panic::unwind_safe::RefUnwindSafe
+impl<D> core::panic::unwind_safe::UnwindSafe for reliability_engine::gmd::QaryWorkspace<D> where QaryObsCache<<<D as linear_code::decode::UniqueDecoder>::Code as linear_code::code::Code>::Field>: core::panic::unwind_safe::UnwindSafe, alloc::vec::Vec<fgf::field::Elem<<<D as linear_code::decode::UniqueDecoder>::Code as linear_code::code::Code>::Field>>: core::panic::unwind_safe::UnwindSafe + core::panic::unwind_safe::UnwindSafe, <D as linear_code::decode::UniqueDecoder>::Workspace: core::panic::unwind_safe::UnwindSafe
+pub struct reliability_engine::gmd::Report
+pub reliability_engine::gmd::Report::attempted_trials: usize
+pub reliability_engine::gmd::Report::certified_ml: bool
+pub reliability_engine::gmd::Report::decoder_hits: usize
+pub reliability_engine::gmd::Report::score: reliability_engine::search::Score
+pub reliability_engine::gmd::Report::supported_candidates: usize
+pub reliability_engine::gmd::Report::termination: reliability_engine::search::Termination
+pub reliability_engine::gmd::Report::winning_erasures: usize
+impl core::clone::Clone for reliability_engine::gmd::Report
+pub fn reliability_engine::gmd::Report::clone(&self) -> Self
+impl core::cmp::PartialEq for reliability_engine::gmd::Report
+pub fn reliability_engine::gmd::Report::eq(&self, &Self) -> bool
+impl core::fmt::Debug for reliability_engine::gmd::Report
+pub fn reliability_engine::gmd::Report::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for reliability_engine::gmd::Report
+impl core::marker::StructuralPartialEq for reliability_engine::gmd::Report
+impl core::marker::Freeze for reliability_engine::gmd::Report
+impl core::marker::Send for reliability_engine::gmd::Report
+impl core::marker::Sync for reliability_engine::gmd::Report
+impl core::marker::Unpin for reliability_engine::gmd::Report
+impl core::marker::UnsafeUnpin for reliability_engine::gmd::Report
+impl core::panic::unwind_safe::RefUnwindSafe for reliability_engine::gmd::Report
+impl core::panic::unwind_safe::UnwindSafe for reliability_engine::gmd::Report
+pub mod reliability_engine::internals
+pub enum reliability_engine::internals::OsdRoute
+pub reliability_engine::internals::OsdRoute::Auto
+pub reliability_engine::internals::OsdRoute::Check
+pub reliability_engine::internals::OsdRoute::Generator
+impl core::clone::Clone for reliability_engine::internals::OsdRoute
+pub fn reliability_engine::internals::OsdRoute::clone(&self) -> Self
+impl core::cmp::Eq for reliability_engine::internals::OsdRoute
+impl core::cmp::PartialEq for reliability_engine::internals::OsdRoute
+pub fn reliability_engine::internals::OsdRoute::eq(&self, &Self) -> bool
+impl core::fmt::Debug for reliability_engine::internals::OsdRoute
+pub fn reliability_engine::internals::OsdRoute::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for reliability_engine::internals::OsdRoute
+impl core::marker::StructuralPartialEq for reliability_engine::internals::OsdRoute
+impl core::marker::Freeze for reliability_engine::internals::OsdRoute
+impl core::marker::Send for reliability_engine::internals::OsdRoute
+impl core::marker::Sync for reliability_engine::internals::OsdRoute
+impl core::marker::Unpin for reliability_engine::internals::OsdRoute
+impl core::marker::UnsafeUnpin for reliability_engine::internals::OsdRoute
+impl core::panic::unwind_safe::RefUnwindSafe for reliability_engine::internals::OsdRoute
+impl core::panic::unwind_safe::UnwindSafe for reliability_engine::internals::OsdRoute
+pub struct reliability_engine::internals::MrbSnapshot
+pub reliability_engine::internals::MrbSnapshot::lrp_cols: alloc::vec::Vec<usize>
+pub reliability_engine::internals::MrbSnapshot::mrb_cols: alloc::vec::Vec<usize>
+pub reliability_engine::internals::MrbSnapshot::p_bits: alloc::vec::Vec<u8>
+impl core::clone::Clone for reliability_engine::internals::MrbSnapshot
+pub fn reliability_engine::internals::MrbSnapshot::clone(&self) -> Self
+impl core::cmp::Eq for reliability_engine::internals::MrbSnapshot
+impl core::cmp::PartialEq for reliability_engine::internals::MrbSnapshot
+pub fn reliability_engine::internals::MrbSnapshot::eq(&self, &Self) -> bool
+impl core::fmt::Debug for reliability_engine::internals::MrbSnapshot
+pub fn reliability_engine::internals::MrbSnapshot::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for reliability_engine::internals::MrbSnapshot
+impl core::marker::Freeze for reliability_engine::internals::MrbSnapshot
+impl core::marker::Send for reliability_engine::internals::MrbSnapshot
+impl core::marker::Sync for reliability_engine::internals::MrbSnapshot
+impl core::marker::Unpin for reliability_engine::internals::MrbSnapshot
+impl core::marker::UnsafeUnpin for reliability_engine::internals::MrbSnapshot
+impl core::panic::unwind_safe::RefUnwindSafe for reliability_engine::internals::MrbSnapshot
+impl core::panic::unwind_safe::UnwindSafe for reliability_engine::internals::MrbSnapshot
+pub fn reliability_engine::internals::dyadic_sum_f32(&[f32]) -> f64
+pub fn reliability_engine::internals::exhaustive_ml_binary<L: softmetric::llr::repr::Llr>(&gfm::bits::matrix::BitMatrix, &[L], &mut [fgf::field::Elem<linear_code::code::Gf1>]) -> core::result::Result<(usize, reliability_engine::search::Score), reliability_engine::error::Error>
+pub fn reliability_engine::internals::osd_decode_bits_ple_oracle<L: softmetric::llr::repr::Llr>(&gfm::bits::matrix::BitMatrix, bool, usize, &[L], &mut [u8], reliability_engine::search::Limits) -> core::result::Result<reliability_engine::osd::Report, reliability_engine::error::Error>
+pub fn reliability_engine::internals::osd_decode_unpruned<L: softmetric::llr::repr::Llr>(&reliability_engine::osd::Decoder, &[L], &mut [u8], &mut reliability_engine::osd::Workspace<L>, reliability_engine::internals::OsdRoute) -> core::result::Result<reliability_engine::osd::Report, reliability_engine::error::Error>
+pub fn reliability_engine::internals::osd_decode_with_route<L: softmetric::llr::repr::Llr>(&reliability_engine::osd::Decoder, &[L], &mut [u8], &mut reliability_engine::osd::Workspace<L>, reliability_engine::internals::OsdRoute) -> core::result::Result<reliability_engine::osd::Report, reliability_engine::error::Error>
+pub fn reliability_engine::internals::osd_inspect_mrb<L: softmetric::llr::repr::Llr>(&reliability_engine::osd::Decoder, &[L], &mut reliability_engine::osd::Workspace<L>, reliability_engine::internals::OsdRoute) -> reliability_engine::internals::MrbSnapshot
+pub mod reliability_engine::osd
+pub struct reliability_engine::osd::Config
+pub reliability_engine::osd::Config::limits: reliability_engine::search::Limits
+pub reliability_engine::osd::Config::order: usize
+impl reliability_engine::osd::Config
+pub const fn reliability_engine::osd::Config::new(usize) -> Self
+pub const fn reliability_engine::osd::Config::with_limits(self, reliability_engine::search::Limits) -> Self
+impl core::clone::Clone for reliability_engine::osd::Config
+pub fn reliability_engine::osd::Config::clone(&self) -> Self
+impl core::cmp::Eq for reliability_engine::osd::Config
+impl core::cmp::PartialEq for reliability_engine::osd::Config
+pub fn reliability_engine::osd::Config::eq(&self, &Self) -> bool
+impl core::default::Default for reliability_engine::osd::Config
+pub fn reliability_engine::osd::Config::default() -> Self
+impl core::fmt::Debug for reliability_engine::osd::Config
+pub fn reliability_engine::osd::Config::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for reliability_engine::osd::Config
+impl core::marker::StructuralPartialEq for reliability_engine::osd::Config
+impl core::marker::Freeze for reliability_engine::osd::Config
+impl core::marker::Send for reliability_engine::osd::Config
+impl core::marker::Sync for reliability_engine::osd::Config
+impl core::marker::Unpin for reliability_engine::osd::Config
+impl core::marker::UnsafeUnpin for reliability_engine::osd::Config
+impl core::panic::unwind_safe::RefUnwindSafe for reliability_engine::osd::Config
+impl core::panic::unwind_safe::UnwindSafe for reliability_engine::osd::Config
+pub struct reliability_engine::osd::Decoder
+impl reliability_engine::osd::Decoder
+pub const fn reliability_engine::osd::Decoder::config(&self) -> reliability_engine::osd::Config
+pub fn reliability_engine::osd::Decoder::decode_bits_into<L: softmetric::llr::repr::Llr>(&self, &[L], &mut [u8], &mut reliability_engine::osd::Workspace<L>) -> core::result::Result<reliability_engine::osd::Report, reliability_engine::error::Error>
+pub fn reliability_engine::osd::Decoder::decode_into<L: softmetric::llr::repr::Llr>(&self, &[L], &mut [fgf::field::Elem<linear_code::code::Gf1>], &mut reliability_engine::osd::Workspace<L>) -> core::result::Result<reliability_engine::osd::Report, reliability_engine::error::Error>
+pub const fn reliability_engine::osd::Decoder::dimension(&self) -> usize
+pub fn reliability_engine::osd::Decoder::from_code(&linear_code::matrix::binary::BinaryCode, reliability_engine::osd::Config) -> core::result::Result<Self, reliability_engine::error::Error>
+pub fn reliability_engine::osd::Decoder::from_generator(gfm::bits::matrix::BitMatrix, reliability_engine::osd::Config) -> core::result::Result<Self, reliability_engine::error::Error>
+pub fn reliability_engine::osd::Decoder::from_parity_check(gfm::bits::matrix::BitMatrix, reliability_engine::osd::Config) -> core::result::Result<Self, reliability_engine::error::Error>
+pub const fn reliability_engine::osd::Decoder::length(&self) -> usize
+pub fn reliability_engine::osd::Decoder::workspace<L: softmetric::llr::repr::Llr>(&self) -> core::result::Result<reliability_engine::osd::Workspace<L>, reliability_engine::error::Error>
+impl reliability_engine::osd::Decoder
+pub fn reliability_engine::osd::Decoder::decode_batch_into<L: softmetric::llr::repr::Llr>(&self, &[L], &mut [reliability_engine::osd::Workspace<L>], &mut [fgf::field::Elem<linear_code::code::Gf1>], &mut [core::result::Result<reliability_engine::osd::Report, reliability_engine::error::Error>])
+pub fn reliability_engine::osd::Decoder::decode_batch_par_into<L: softmetric::llr::repr::Llr>(&self, &[L], &mut [reliability_engine::osd::Workspace<L>], &mut [fgf::field::Elem<linear_code::code::Gf1>], &mut [core::result::Result<reliability_engine::osd::Report, reliability_engine::error::Error>])
+impl core::clone::Clone for reliability_engine::osd::Decoder
+pub fn reliability_engine::osd::Decoder::clone(&self) -> Self
+impl core::fmt::Debug for reliability_engine::osd::Decoder
+pub fn reliability_engine::osd::Decoder::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for reliability_engine::osd::Decoder
+impl core::marker::Send for reliability_engine::osd::Decoder
+impl core::marker::Sync for reliability_engine::osd::Decoder
+impl core::marker::Unpin for reliability_engine::osd::Decoder
+impl core::marker::UnsafeUnpin for reliability_engine::osd::Decoder
+impl core::panic::unwind_safe::RefUnwindSafe for reliability_engine::osd::Decoder
+impl core::panic::unwind_safe::UnwindSafe for reliability_engine::osd::Decoder
+pub struct reliability_engine::osd::Report
+pub reliability_engine::osd::Report::attempted_trials: usize
+pub reliability_engine::osd::Report::certified_ml: bool
+pub reliability_engine::osd::Report::score: reliability_engine::search::Score
+pub reliability_engine::osd::Report::supported_candidates: usize
+pub reliability_engine::osd::Report::termination: reliability_engine::search::Termination
+pub reliability_engine::osd::Report::winning_weight: usize
+impl core::clone::Clone for reliability_engine::osd::Report
+pub fn reliability_engine::osd::Report::clone(&self) -> Self
+impl core::cmp::PartialEq for reliability_engine::osd::Report
+pub fn reliability_engine::osd::Report::eq(&self, &Self) -> bool
+impl core::fmt::Debug for reliability_engine::osd::Report
+pub fn reliability_engine::osd::Report::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for reliability_engine::osd::Report
+impl core::marker::StructuralPartialEq for reliability_engine::osd::Report
+impl core::marker::Freeze for reliability_engine::osd::Report
+impl core::marker::Send for reliability_engine::osd::Report
+impl core::marker::Sync for reliability_engine::osd::Report
+impl core::marker::Unpin for reliability_engine::osd::Report
+impl core::marker::UnsafeUnpin for reliability_engine::osd::Report
+impl core::panic::unwind_safe::RefUnwindSafe for reliability_engine::osd::Report
+impl core::panic::unwind_safe::UnwindSafe for reliability_engine::osd::Report
+pub struct reliability_engine::osd::Workspace<L: softmetric::llr::repr::Llr>
+impl<L: softmetric::llr::repr::Llr> core::fmt::Debug for reliability_engine::osd::Workspace<L>
+pub fn reliability_engine::osd::Workspace<L>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<L> core::marker::Freeze for reliability_engine::osd::Workspace<L> where core::marker::PhantomData<L>: core::marker::Freeze
+impl<L> core::marker::Send for reliability_engine::osd::Workspace<L> where core::marker::PhantomData<L>: core::marker::Send
+impl<L> core::marker::Sync for reliability_engine::osd::Workspace<L> where core::marker::PhantomData<L>: core::marker::Sync
+impl<L> core::marker::Unpin for reliability_engine::osd::Workspace<L> where core::marker::PhantomData<L>: core::marker::Unpin
+impl<L> core::marker::UnsafeUnpin for reliability_engine::osd::Workspace<L> where core::marker::PhantomData<L>: core::marker::UnsafeUnpin
+impl<L> core::panic::unwind_safe::RefUnwindSafe for reliability_engine::osd::Workspace<L> where core::marker::PhantomData<L>: core::panic::unwind_safe::RefUnwindSafe
+impl<L> core::panic::unwind_safe::UnwindSafe for reliability_engine::osd::Workspace<L> where core::marker::PhantomData<L>: core::panic::unwind_safe::UnwindSafe
+pub mod reliability_engine::search
+pub enum reliability_engine::search::Score
+pub reliability_engine::search::Score::Integer(u64)
+pub reliability_engine::search::Score::Real(f64)
+impl reliability_engine::search::Score
+pub const fn reliability_engine::search::Score::as_f64(&self) -> f64
+pub const fn reliability_engine::search::Score::is_zero(&self) -> bool
+impl core::clone::Clone for reliability_engine::search::Score
+pub fn reliability_engine::search::Score::clone(&self) -> Self
+impl core::cmp::PartialEq for reliability_engine::search::Score
+pub fn reliability_engine::search::Score::eq(&self, &Self) -> bool
+impl core::fmt::Debug for reliability_engine::search::Score
+pub fn reliability_engine::search::Score::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for reliability_engine::search::Score
+impl core::marker::StructuralPartialEq for reliability_engine::search::Score
+impl core::marker::Freeze for reliability_engine::search::Score
+impl core::marker::Send for reliability_engine::search::Score
+impl core::marker::Sync for reliability_engine::search::Score
+impl core::marker::Unpin for reliability_engine::search::Score
+impl core::marker::UnsafeUnpin for reliability_engine::search::Score
+impl core::panic::unwind_safe::RefUnwindSafe for reliability_engine::search::Score
+impl core::panic::unwind_safe::UnwindSafe for reliability_engine::search::Score
+#[non_exhaustive] pub enum reliability_engine::search::Termination
+pub reliability_engine::search::Termination::CertifiedForney
+pub reliability_engine::search::Termination::CertifiedMl
+pub reliability_engine::search::Termination::SearchComplete
+impl core::clone::Clone for reliability_engine::search::Termination
+pub fn reliability_engine::search::Termination::clone(&self) -> Self
+impl core::cmp::Eq for reliability_engine::search::Termination
+impl core::cmp::PartialEq for reliability_engine::search::Termination
+pub fn reliability_engine::search::Termination::eq(&self, &Self) -> bool
+impl core::fmt::Debug for reliability_engine::search::Termination
+pub fn reliability_engine::search::Termination::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for reliability_engine::search::Termination
+impl core::marker::StructuralPartialEq for reliability_engine::search::Termination
+impl core::marker::Freeze for reliability_engine::search::Termination
+impl core::marker::Send for reliability_engine::search::Termination
+impl core::marker::Sync for reliability_engine::search::Termination
+impl core::marker::Unpin for reliability_engine::search::Termination
+impl core::marker::UnsafeUnpin for reliability_engine::search::Termination
+impl core::panic::unwind_safe::RefUnwindSafe for reliability_engine::search::Termination
+impl core::panic::unwind_safe::UnwindSafe for reliability_engine::search::Termination
+pub enum reliability_engine::search::TrialDisposition
+pub reliability_engine::search::TrialDisposition::Fatal
+pub reliability_engine::search::TrialDisposition::Miss
+impl core::clone::Clone for reliability_engine::search::TrialDisposition
+pub fn reliability_engine::search::TrialDisposition::clone(&self) -> Self
+impl core::cmp::Eq for reliability_engine::search::TrialDisposition
+impl core::cmp::PartialEq for reliability_engine::search::TrialDisposition
+pub fn reliability_engine::search::TrialDisposition::eq(&self, &Self) -> bool
+impl core::fmt::Debug for reliability_engine::search::TrialDisposition
+pub fn reliability_engine::search::TrialDisposition::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for reliability_engine::search::TrialDisposition
+impl core::marker::StructuralPartialEq for reliability_engine::search::TrialDisposition
+impl core::marker::Freeze for reliability_engine::search::TrialDisposition
+impl core::marker::Send for reliability_engine::search::TrialDisposition
+impl core::marker::Sync for reliability_engine::search::TrialDisposition
+impl core::marker::Unpin for reliability_engine::search::TrialDisposition
+impl core::marker::UnsafeUnpin for reliability_engine::search::TrialDisposition
+impl core::panic::unwind_safe::RefUnwindSafe for reliability_engine::search::TrialDisposition
+impl core::panic::unwind_safe::UnwindSafe for reliability_engine::search::TrialDisposition
+pub struct reliability_engine::search::Limits
+pub reliability_engine::search::Limits::max_trials: core::option::Option<core::num::nonzero::NonZeroUsize>
+pub reliability_engine::search::Limits::min_distance: core::option::Option<core::num::nonzero::NonZeroUsize>
+impl reliability_engine::search::Limits
+pub const fn reliability_engine::search::Limits::unbounded() -> Self
+pub const fn reliability_engine::search::Limits::with_max_trials(self, core::num::nonzero::NonZeroUsize) -> Self
+pub const fn reliability_engine::search::Limits::with_min_distance(self, core::num::nonzero::NonZeroUsize) -> Self
+impl core::clone::Clone for reliability_engine::search::Limits
+pub fn reliability_engine::search::Limits::clone(&self) -> Self
+impl core::cmp::Eq for reliability_engine::search::Limits
+impl core::cmp::PartialEq for reliability_engine::search::Limits
+pub fn reliability_engine::search::Limits::eq(&self, &Self) -> bool
+impl core::default::Default for reliability_engine::search::Limits
+pub fn reliability_engine::search::Limits::default() -> Self
+impl core::fmt::Debug for reliability_engine::search::Limits
+pub fn reliability_engine::search::Limits::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for reliability_engine::search::Limits
+impl core::marker::StructuralPartialEq for reliability_engine::search::Limits
+impl core::marker::Freeze for reliability_engine::search::Limits
+impl core::marker::Send for reliability_engine::search::Limits
+impl core::marker::Sync for reliability_engine::search::Limits
+impl core::marker::Unpin for reliability_engine::search::Limits
+impl core::marker::UnsafeUnpin for reliability_engine::search::Limits
+impl core::panic::unwind_safe::RefUnwindSafe for reliability_engine::search::Limits
+impl core::panic::unwind_safe::UnwindSafe for reliability_engine::search::Limits

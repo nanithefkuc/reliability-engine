@@ -1,0 +1,41 @@
+[package]
+name = "reliability-engine-compare"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.93"
+publish = false
+license = "MIT"
+description = "Permissive competitor comparison harness and public-API baseline suite for reliability-engine"
+
+[workspace]
+
+[dependencies]
+reliability-engine = { path = "../..", features = ["std", "simd", "simd512", "parallel"] }
+fgf = "=4.5.0"
+gfm = "=2.2.3"
+linear-code = "=0.2.0"
+softmetric = "=0.1.0"
+wchannel = { git = "https://github.com/nanithefkuc/wchannel", tag = "v0.2.0" }
+
+# Strictly permissive (MIT / Apache-2.0) competitors only.
+# Scope note: AFF3CT v4.8.0's `Decoder_chase_std` inherits
+# `Decoder_SIHO -> spu::module::Module`, requiring a full `lib/streampu` CMake build
+# rather than header-only check-node rules, so it is omitted from this harness.
+rbposd = "=0.4.0"
+syndrome = "=0.6.1"
+rayon = "1"
+
+[dev-dependencies]
+criterion = { version = "=0.8.2", default-features = false, features = ["cargo_bench_support"] }
+
+[[bench]]
+name = "compare"
+harness = false
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+[profile.bench]
+lto = "thin"
+codegen-units = 1
