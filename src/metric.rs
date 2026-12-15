@@ -8,6 +8,7 @@ use alloc::vec::Vec;
 use core::any::TypeId;
 use core::cmp::Ordering;
 use fgf::{Elem, Field, FieldElem};
+use linear_code::code::Gf1;
 use softmetric::llr::Llr;
 use softmetric::ops::select_top_indices;
 use softmetric::qary::QaryView;
@@ -266,15 +267,73 @@ pub(crate) struct BinaryObsCache {
     pub(crate) kind: LlrKind,
     pub(crate) len: usize,
     pub(crate) hard: Vec<u8>,
+    pub(crate) hard_elem: Vec<Elem<Gf1>>,
     pub(crate) known: Vec<bool>,
+    pub(crate) has_known: bool,
     pub(crate) mag_int: Vec<u64>,
     pub(crate) mag_f32: Vec<f32>,
     /// Indices of all coordinates sorted ascending by `(known, mag, index)`.
     pub(crate) asc_order: Vec<usize>,
     /// Number of non-known (`!known[i]`) coordinates (prefix of `asc_order`).
     pub(crate) erasable_count: usize,
+    order_ready: bool,
     /// Temporary `Forney` weights `min(r_i, theta)`.
     pub(crate) forney_w: Vec<f32>,
+}
+
+#[inline]
+fn select_top_small(
+    has_known: bool,
+    known: &[bool],
+    keys: impl Iterator<Item = u64>,
+    select_k: usize,
+    selected_out: &mut [usize],
+) -> usize {
+    debug_assert!((1..=16).contains(&select_k));
+    let mut best = [(u64::MAX, usize::MAX); 16];
+    let mut count = 0usize;
+    let mut worst_key = u64::MAX;
+
+    for (i, key) in keys.enumerate() {
+        if has_known && known[i] {
+            continue;
+        }
+        if key < worst_key {
+            let limit = if count < select_k {
+                let cur = count;
+                count += 1;
+                cur
+            } else {
+                select_k - 1
+            };
+            let mut pos = limit;
+            while pos > 0 && best[pos - 1].0 > key {
+                best[pos] = best[pos - 1];
+                pos -= 1;
+            }
+            best[pos] = (key, i);
+            if count == select_k {
+                worst_key = best[select_k - 1].0;
+            }
+        }
+    }
+
+    for (dst, &(_, idx)) in selected_out[..count].iter_mut().zip(&best[..count]) {
+        *dst = idx;
+    }
+    count
+}
+
+#[inline]
+fn partition_and_sort_prefix(
+    slice: &mut [usize],
+    p_eff: usize,
+    mut cmp: impl FnMut(&usize, &usize) -> Ordering,
+) {
+    if p_eff < slice.len() {
+        slice.select_nth_unstable_by(p_eff - 1, &mut cmp);
+    }
+    slice[..p_eff].sort_unstable_by(cmp);
 }
 
 impl BinaryObsCache {
@@ -285,7 +344,9 @@ impl BinaryObsCache {
             kind,
             len,
             hard: try_vec_filled(len, 0u8)?,
+            hard_elem: try_vec_filled(len, Elem::<Gf1>::ZERO)?,
             known: try_vec_filled(len, false)?,
+            has_known: false,
             mag_int: if kind.is_integer() {
                 try_vec_filled(len, 0u64)?
             } else {
@@ -298,107 +359,261 @@ impl BinaryObsCache {
             },
             asc_order: try_vec_filled(len, 0usize)?,
             erasable_count: 0,
+            order_ready: true,
             forney_w: try_vec_filled(len, 0.0f32)?,
         })
     }
 
-    pub(crate) fn ingest<L: Llr>(&mut self, observation: &[L]) {
+    fn ingest_fields<L: Llr>(&mut self, observation: &[L]) {
         debug_assert_eq!(observation.len(), self.len);
         softmetric::ops::hard_into(observation, &mut self.hard);
+        for (dst, &bit) in self.hard_elem.iter_mut().zip(&self.hard) {
+            *dst = Elem::<Gf1>::from_raw(bit);
+        }
+
+        let mut inf_count = 0usize;
         if self.kind.is_integer() {
             for (i, &raw) in observation.iter().enumerate() {
-                let c = raw.canonicalize();
+                let c = raw.to_f32();
                 let is_inf = c.is_infinite();
                 self.known[i] = is_inf;
+                inf_count += usize::from(is_inf);
                 self.mag_int[i] = if is_inf {
                     0
                 } else {
                     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
                     {
-                        c.magnitude().to_f32() as u64
+                        c.abs() as u64
                     }
                 };
             }
         } else {
             for (i, &raw) in observation.iter().enumerate() {
-                let c = raw.canonicalize();
+                let c = raw.to_f32();
                 let is_inf = c.is_infinite();
                 self.known[i] = is_inf;
-                self.mag_f32[i] = if is_inf { 0.0 } else { c.magnitude().to_f32() };
+                inf_count += usize::from(is_inf);
+                self.mag_f32[i] = if is_inf {
+                    0.0
+                } else {
+                    let mag = c.abs();
+                    debug_assert!(mag.is_finite() && !mag.is_sign_negative());
+                    mag
+                };
             }
         }
+        self.has_known = inf_count != 0;
+        self.erasable_count = self.len - inf_count;
+    }
 
+    pub(crate) fn ingest<L: Llr>(&mut self, observation: &[L]) {
+        self.ingest_fields(observation);
+        self.order_ready = false;
+        self.ensure_full_order();
+    }
+
+    /// Populate observation fields and select up to `select_k` least-reliable
+    /// non-known coordinates in ascending `(mag, index)` order without sorting
+    /// the full coordinate array.
+    pub(crate) fn ingest_partial<L: Llr>(
+        &mut self,
+        observation: &[L],
+        select_k: usize,
+        selected_out: &mut [usize],
+    ) -> usize {
+        debug_assert!(selected_out.len() >= select_k);
+        self.ingest_fields(observation);
+        self.order_ready = false;
+
+        let p_eff = select_k.min(self.erasable_count);
+        if p_eff == 0 {
+            return 0;
+        }
+
+        if select_k <= 16 {
+            return if self.kind.is_integer() {
+                select_top_small(
+                    self.has_known,
+                    &self.known,
+                    self.mag_int.iter().copied(),
+                    select_k,
+                    selected_out,
+                )
+            } else {
+                select_top_small(
+                    self.has_known,
+                    &self.known,
+                    self.mag_f32.iter().map(|&m| {
+                        debug_assert!(m.is_finite() && !m.is_sign_negative());
+                        u64::from(m.to_bits())
+                    }),
+                    select_k,
+                    selected_out,
+                )
+            };
+        }
+
+        let erasable = if !self.has_known {
+            for (slot, i) in self.asc_order.iter_mut().zip(0..self.len) {
+                *slot = i;
+            }
+            self.len
+        } else {
+            let mut count = 0usize;
+            for (i, &is_known) in self.known.iter().enumerate() {
+                if !is_known {
+                    self.asc_order[count] = i;
+                    count += 1;
+                }
+            }
+            count
+        };
+        debug_assert_eq!(erasable, self.erasable_count);
+
+        if self.kind.is_integer() {
+            let mag = &self.mag_int;
+            partition_and_sort_prefix(&mut self.asc_order[..erasable], p_eff, |&a, &b| {
+                mag[a].cmp(&mag[b]).then_with(|| a.cmp(&b))
+            });
+        } else {
+            let mag = &self.mag_f32;
+            partition_and_sort_prefix(&mut self.asc_order[..erasable], p_eff, |&a, &b| {
+                mag[a].total_cmp(&mag[b]).then_with(|| a.cmp(&b))
+            });
+        }
+        selected_out[..p_eff].copy_from_slice(&self.asc_order[..p_eff]);
+        p_eff
+    }
+
+    /// Ensure `asc_order` holds all coordinates sorted ascending by `(known, mag, index)`.
+    pub(crate) fn ensure_full_order(&mut self) {
+        if self.order_ready {
+            return;
+        }
         for (slot, i) in self.asc_order.iter_mut().zip(0..self.len) {
             *slot = i;
         }
-        if self.kind.is_integer() {
-            let known = &self.known;
-            let mag = &self.mag_int;
-            self.asc_order.sort_unstable_by(|&a, &b| {
-                known[a]
-                    .cmp(&known[b])
-                    .then_with(|| mag[a].cmp(&mag[b]))
-                    .then_with(|| a.cmp(&b))
-            });
+        if !self.has_known {
+            if self.kind.is_integer() {
+                let mag = &self.mag_int;
+                self.asc_order
+                    .sort_unstable_by(|&a, &b| mag[a].cmp(&mag[b]).then_with(|| a.cmp(&b)));
+            } else {
+                let mag = &self.mag_f32;
+                self.asc_order
+                    .sort_unstable_by(|&a, &b| mag[a].total_cmp(&mag[b]).then_with(|| a.cmp(&b)));
+            }
+            debug_assert_eq!(self.erasable_count, self.len);
         } else {
             let known = &self.known;
-            let mag = &self.mag_f32;
-            self.asc_order.sort_unstable_by(|&a, &b| {
-                known[a]
-                    .cmp(&known[b])
-                    .then_with(|| mag[a].total_cmp(&mag[b]))
-                    .then_with(|| a.cmp(&b))
-            });
+            if self.kind.is_integer() {
+                let mag = &self.mag_int;
+                self.asc_order.sort_unstable_by(|&a, &b| {
+                    known[a]
+                        .cmp(&known[b])
+                        .then_with(|| mag[a].cmp(&mag[b]))
+                        .then_with(|| a.cmp(&b))
+                });
+            } else {
+                let mag = &self.mag_f32;
+                self.asc_order.sort_unstable_by(|&a, &b| {
+                    known[a]
+                        .cmp(&known[b])
+                        .then_with(|| mag[a].total_cmp(&mag[b]))
+                        .then_with(|| a.cmp(&b))
+                });
+            }
+            debug_assert_eq!(
+                self.erasable_count,
+                self.asc_order.partition_point(|&i| !self.known[i])
+            );
         }
-        self.erasable_count = self.asc_order.partition_point(|&i| !self.known[i]);
+        self.order_ready = true;
+    }
+
+    #[inline]
+    fn visit_mismatches(&self, candidate: &[Elem<Gf1>], mut on_diff: impl FnMut(usize)) -> bool {
+        let (cand_chunks, cand_tail) = candidate.as_chunks::<16>();
+        let (hard_chunks, hard_tail) = self.hard_elem.as_chunks::<16>();
+        let mut base = 0usize;
+        for (cand_chunk, hard_chunk) in cand_chunks.iter().zip(hard_chunks) {
+            if cand_chunk != hard_chunk {
+                for (lane, (&c, &h)) in cand_chunk.iter().zip(hard_chunk).enumerate() {
+                    if c != h {
+                        let idx = base + lane;
+                        if self.has_known && self.known[idx] {
+                            return false;
+                        }
+                        on_diff(idx);
+                    }
+                }
+            }
+            base += 16;
+        }
+        for (lane, (&c, &h)) in cand_tail.iter().zip(hard_tail).enumerate() {
+            if c != h {
+                let idx = base + lane;
+                if self.has_known && self.known[idx] {
+                    return false;
+                }
+                on_diff(idx);
+            }
+        }
+        true
     }
 
     /// Evaluate support and exact discrepancy of a binary candidate word against the original observation.
     #[must_use]
-    pub(crate) fn score_candidate<F: Field>(&self, candidate: &[Elem<F>]) -> Option<InternalCost> {
-        debug_assert_eq!(candidate.len(), self.len);
-        for (i, &sym) in candidate.iter().enumerate() {
-            let bit = u8::from(!sym.is_zero());
-            if self.known[i] && bit != self.hard[i] {
-                return None;
-            }
+    pub(crate) fn score_candidate(&self, candidate: &[Elem<Gf1>]) -> Option<InternalCost> {
+        const {
+            assert!(core::mem::size_of::<Elem<Gf1>>() == 1);
         }
+        debug_assert_eq!(candidate.len(), self.len);
+        debug_assert_eq!(self.hard_elem.len(), self.len);
+
         if self.kind.is_integer() {
             let mut sum = 0u64;
-            for (i, &sym) in candidate.iter().enumerate() {
-                let bit = u8::from(!sym.is_zero());
-                if !self.known[i] && bit != self.hard[i] {
-                    sum += self.mag_int[i];
-                }
+            if self.visit_mismatches(candidate, |idx| sum += self.mag_int[idx]) {
+                Some(InternalCost::Int(sum))
+            } else {
+                None
             }
-            Some(InternalCost::Int(sum))
         } else {
             let mut sum = DyadicSum::ZERO;
-            for (i, &sym) in candidate.iter().enumerate() {
-                let bit = u8::from(!sym.is_zero());
-                if !self.known[i] && bit != self.hard[i] {
-                    sum.add_f32(self.mag_f32[i]);
-                }
+            if self.visit_mismatches(candidate, |idx| sum.add_f32(self.mag_f32[idx])) {
+                Some(InternalCost::Dyadic(sum))
+            } else {
+                None
             }
-            Some(InternalCost::Dyadic(sum))
         }
     }
 
     /// Check the distance-based global ML certificate for a supported binary candidate.
     #[must_use]
-    pub(crate) fn certifies_ml<F: Field>(
+    pub(crate) fn certifies_ml(
         &self,
-        candidate: &[Elem<F>],
+        candidate: &[Elem<Gf1>],
         score: InternalCost,
         min_distance: usize,
     ) -> bool {
+        debug_assert!(self.order_ready);
+        debug_assert_eq!(candidate.len(), self.len);
+        debug_assert_eq!(self.hard_elem.len(), self.len);
+
         let mut e = 0usize;
-        for (i, &sym) in candidate.iter().enumerate() {
-            let bit = u8::from(!sym.is_zero());
-            if bit != self.hard[i] {
-                e += 1;
+        let (cand_chunks, cand_tail) = candidate.as_chunks::<16>();
+        let (hard_chunks, hard_tail) = self.hard_elem.as_chunks::<16>();
+        for (cand_chunk, hard_chunk) in cand_chunks.iter().zip(hard_chunks) {
+            if cand_chunk != hard_chunk {
+                for (&c, &h) in cand_chunk.iter().zip(hard_chunk) {
+                    e += usize::from(c != h);
+                }
             }
         }
+        for (&c, &h) in cand_tail.iter().zip(hard_tail) {
+            e += usize::from(c != h);
+        }
+
         if e >= min_distance {
             return false;
         }
@@ -407,9 +622,8 @@ impl BinaryObsCache {
         if self.kind.is_integer() {
             let mut lb = 0u64;
             for &coord in &self.asc_order {
-                let bit = u8::from(!candidate[coord].is_zero());
-                if bit == self.hard[coord] {
-                    if self.known[coord] {
+                if candidate[coord] == self.hard_elem[coord] {
+                    if self.has_known && self.known[coord] {
                         return true;
                     }
                     lb += self.mag_int[coord];
@@ -429,9 +643,8 @@ impl BinaryObsCache {
         } else {
             let mut lb = DyadicSum::ZERO;
             for &coord in &self.asc_order {
-                let bit = u8::from(!candidate[coord].is_zero());
-                if bit == self.hard[coord] {
-                    if self.known[coord] {
+                if candidate[coord] == self.hard_elem[coord] {
+                    if self.has_known && self.known[coord] {
                         return true;
                     }
                     lb.add_f32(self.mag_f32[coord]);
@@ -457,6 +670,7 @@ impl BinaryObsCache {
         threshold: f32,
         min_distance: usize,
     ) -> (DyadicSum, DyadicSum) {
+        debug_assert!(self.order_ready);
         let mut total_w = DyadicSum::ZERO;
         if self.kind.is_integer() {
             for (i, &m) in self.mag_int.iter().enumerate() {
@@ -741,5 +955,199 @@ mod tests {
                 cols: 16_383
             })
         );
+    }
+
+    fn verify_partial_matches_ingest<L: Llr>(obs: &[L], ks: &[usize]) {
+        let n = obs.len();
+        let mut full = BinaryObsCache::new::<L>(n).unwrap();
+        full.ingest(obs);
+        assert!(full.order_ready);
+
+        let mut part = BinaryObsCache::new::<L>(n).unwrap();
+        for &k in ks {
+            let mut selected = alloc::vec![usize::MAX; k];
+            let p_eff = part.ingest_partial(obs, k, &mut selected);
+            assert_eq!(p_eff, k.min(full.erasable_count));
+            assert!(!part.order_ready);
+            assert_eq!(part.hard, full.hard);
+            assert_eq!(part.hard_elem, full.hard_elem);
+            assert_eq!(part.known, full.known);
+            assert_eq!(part.has_known, full.has_known);
+            assert_eq!(part.erasable_count, full.erasable_count);
+            assert_eq!(&selected[..p_eff], &full.asc_order[..p_eff]);
+
+            part.ensure_full_order();
+            assert!(part.order_ready);
+            assert_eq!(part.asc_order, full.asc_order);
+
+            // Second call hits the order_ready fast-return path.
+            part.ensure_full_order();
+            assert_eq!(part.asc_order, full.asc_order);
+        }
+    }
+
+    #[test]
+    fn ingest_partial_matches_ingest_for_zero_small_and_large_k() {
+        let ks = [0, 1, 4, 16, 17, 24, 40, 48];
+
+        // i8 without knowns: ties, signs, and noncanonical i8::MIN.
+        let obs_i8_fin: [i8; 40] = core::array::from_fn(|i| match i % 7 {
+            0 => i8::MIN,
+            1 => -5,
+            2 => 5,
+            3 => 0,
+            4 => -1,
+            5 => 1,
+            _ => i8::try_from(i % 20).unwrap() - 10,
+        });
+        verify_partial_matches_ingest(&obs_i8_fin, &ks);
+
+        // i8 with knowns (both partial knowns and all-known).
+        let inf_i8 = <i8 as Llr>::INFINITY;
+        let mut obs_i8_known = obs_i8_fin;
+        obs_i8_known[0] = inf_i8;
+        obs_i8_known[7] = -inf_i8;
+        obs_i8_known[19] = inf_i8;
+        obs_i8_known[35] = -inf_i8;
+        verify_partial_matches_ingest(&obs_i8_known, &ks);
+
+        let mut obs_i8_few_erasable = [inf_i8; 40];
+        obs_i8_few_erasable[3] = 2;
+        obs_i8_few_erasable[18] = -2;
+        obs_i8_few_erasable[39] = 1;
+        verify_partial_matches_ingest(&obs_i8_few_erasable, &ks);
+        verify_partial_matches_ingest(&[-inf_i8; 40], &ks);
+
+        // i16 with and without knowns.
+        let inf_i16 = <i16 as Llr>::INFINITY;
+        let mut obs_i16: [i16; 40] = core::array::from_fn(|i| match i % 5 {
+            0 => i16::MIN,
+            1 => -300,
+            2 => 300,
+            3 => 0,
+            _ => i16::try_from((i * 17) % 1000).unwrap() - 500,
+        });
+        verify_partial_matches_ingest(&obs_i16, &ks);
+        obs_i16[2] = inf_i16;
+        obs_i16[33] = -inf_i16;
+        verify_partial_matches_ingest(&obs_i16, &ks);
+
+        // f32 without and with knowns, including -0.0, +0.0, NaN, subnormals, clamped finite.
+        let sub_min = f32::from_bits(1);
+        let sub_two = f32::from_bits(2);
+        let mut obs_f32: [f32; 40] = core::array::from_fn(|i| match i % 8 {
+            0 => -0.0,
+            1 => 0.0,
+            2 => f32::NAN,
+            3 => sub_min,
+            4 => -sub_min,
+            5 => sub_two,
+            6 => -(<f32 as Llr>::MAX * 2.0),
+            _ => {
+                let mag = 0.25 * f32::from(u8::try_from(i % 9).unwrap());
+                if i % 2 == 0 { mag } else { -mag }
+            }
+        });
+        verify_partial_matches_ingest(&obs_f32, &ks);
+
+        obs_f32[1] = f32::INFINITY;
+        obs_f32[16] = f32::NEG_INFINITY;
+        obs_f32[38] = f32::INFINITY;
+        verify_partial_matches_ingest(&obs_f32, &ks);
+
+        // Empty cache edge case.
+        verify_partial_matches_ingest::<f32>(&[], &[0, 4, 20]);
+    }
+
+    #[test]
+    fn score_candidate_and_certifies_ml_cover_chunks_tail_and_known() {
+        let n = 37usize;
+        let inf_i16 = <i16 as Llr>::INFINITY;
+
+        // Integer i16 without knowns.
+        let obs_fin: alloc::vec::Vec<i16> = (0..n)
+            .map(|i| i16::try_from((i % 7) + 1).unwrap() * if i % 2 == 0 { 10 } else { -10 })
+            .collect();
+        let mut cache = BinaryObsCache::new::<i16>(n).unwrap();
+        let mut sel = alloc::vec![0usize; 6];
+        let _ = cache.ingest_partial(&obs_fin, 6, &mut sel);
+        cache.ensure_full_order();
+
+        let hard_word = cache.hard_elem.clone();
+        assert_eq!(
+            cache.score_candidate(&hard_word),
+            Some(InternalCost::Int(0))
+        );
+        assert!(cache.certifies_ml(&hard_word, InternalCost::Int(0), 5));
+
+        let mut cand = hard_word.clone();
+        cand[3] = Elem::<Gf1>::from_raw(cand[3].to_raw() ^ 1);
+        cand[20] = Elem::<Gf1>::from_raw(cand[20].to_raw() ^ 1);
+        cand[35] = Elem::<Gf1>::from_raw(cand[35].to_raw() ^ 1);
+        let expected_int = cache.mag_int[3] + cache.mag_int[20] + cache.mag_int[35];
+        let score = cache.score_candidate(&cand).unwrap();
+        assert_eq!(score, InternalCost::Int(expected_int));
+        assert!(!cache.certifies_ml(&cand, score, 3));
+        assert!(!cache.certifies_ml(&cand, score, 4));
+        assert!(!cache.certifies_ml(&cand, score, 10));
+        assert!(cache.certifies_ml(&cand, score, 12));
+
+        // Integer i16 with knowns in chunk 0, chunk 1, and tail.
+        let mut obs_known = obs_fin;
+        obs_known[2] = inf_i16;
+        obs_known[18] = -inf_i16;
+        obs_known[34] = inf_i16;
+        let _ = cache.ingest_partial(&obs_known, 4, &mut sel);
+        cache.ensure_full_order();
+
+        let mut cand_ok = cache.hard_elem.clone();
+        cand_ok[5] = Elem::<Gf1>::from_raw(cand_ok[5].to_raw() ^ 1);
+        cand_ok[36] = Elem::<Gf1>::from_raw(cand_ok[36].to_raw() ^ 1);
+        let ok_score = cache.score_candidate(&cand_ok).unwrap();
+        assert_eq!(
+            ok_score,
+            InternalCost::Int(cache.mag_int[5] + cache.mag_int[36])
+        );
+        assert!(!cache.certifies_ml(&cand_ok, ok_score, 3));
+        assert!(cache.certifies_ml(&cand_ok, ok_score, 12));
+        // Hits known coordinate in asc_order when checking ML certificate.
+        assert!(cache.certifies_ml(&cand_ok, ok_score, 36));
+
+        let mut bad_chunk = cache.hard_elem.clone();
+        bad_chunk[2] = Elem::<Gf1>::from_raw(bad_chunk[2].to_raw() ^ 1);
+        assert_eq!(cache.score_candidate(&bad_chunk), None);
+
+        let mut bad_tail = cache.hard_elem.clone();
+        bad_tail[34] = Elem::<Gf1>::from_raw(bad_tail[34].to_raw() ^ 1);
+        assert_eq!(cache.score_candidate(&bad_tail), None);
+
+        // Float f32 with knowns and mismatches in chunk and tail.
+        let mut obs_f32: alloc::vec::Vec<f32> = (0..n)
+            .map(|i| {
+                let m = f32::from(u8::try_from((i % 5) + 1).unwrap()) * 0.5;
+                if i % 2 == 0 { m } else { -m }
+            })
+            .collect();
+        obs_f32[1] = f32::INFINITY;
+        obs_f32[33] = f32::NEG_INFINITY;
+        let mut fcache = BinaryObsCache::new::<f32>(n).unwrap();
+        let _ = fcache.ingest_partial(&obs_f32, 4, &mut sel);
+        fcache.ensure_full_order();
+
+        let mut f_ok = fcache.hard_elem.clone();
+        f_ok[4] = Elem::<Gf1>::from_raw(f_ok[4].to_raw() ^ 1);
+        f_ok[36] = Elem::<Gf1>::from_raw(f_ok[36].to_raw() ^ 1);
+        let f_score = fcache.score_candidate(&f_ok).unwrap();
+        assert!(!fcache.certifies_ml(&f_ok, f_score, 3));
+        assert!(fcache.certifies_ml(&f_ok, f_score, 10));
+        assert!(fcache.certifies_ml(&f_ok, f_score, 36));
+
+        let mut f_bad_chunk = fcache.hard_elem.clone();
+        f_bad_chunk[1] = Elem::<Gf1>::from_raw(f_bad_chunk[1].to_raw() ^ 1);
+        assert_eq!(fcache.score_candidate(&f_bad_chunk), None);
+
+        let mut f_bad_tail = fcache.hard_elem.clone();
+        f_bad_tail[33] = Elem::<Gf1>::from_raw(f_bad_tail[33].to_raw() ^ 1);
+        assert_eq!(fcache.score_candidate(&f_bad_tail), None);
     }
 }
