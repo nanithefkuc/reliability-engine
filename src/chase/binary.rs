@@ -232,48 +232,67 @@ where
             });
         }
 
-        workspace.cache.ingest(observation);
-        let p_eff = positions.min(workspace.cache.erasable_count);
-        workspace.selected_coords[..p_eff].copy_from_slice(&workspace.cache.asc_order[..p_eff]);
-        for (dst, &bit) in workspace.test_word.iter_mut().zip(&workspace.cache.hard) {
-            *dst = bit_to_elem(bit);
-        }
+        let p_eff =
+            workspace
+                .cache
+                .ingest_partial(observation, positions, &mut workspace.selected_coords);
+        workspace
+            .test_word
+            .copy_from_slice(&workspace.cache.hard_elem);
 
         let mut state = BinarySearchState::new(p_eff);
 
         match self.config.pattern {
             Pattern::AllSubsets { .. } => {
-                workspace.gray_bits[..p_eff].fill(0);
-                workspace.counter_bits[..p_eff].fill(0);
-                let mut perturbation_weight = 0usize;
-
-                loop {
-                    if let Some(report) = state.run_trial(self, perturbation_weight, workspace)? {
+                if p_eff <= 63 {
+                    if let Some(report) = state.run_trial(self, 0, workspace)? {
                         out.copy_from_slice(&workspace.best_word);
                         return Ok(report);
                     }
-
-                    let mut flip_idx = None;
-                    for (idx, bit) in workspace.counter_bits[..p_eff].iter_mut().enumerate() {
-                        if *bit == 0 {
-                            *bit = 1;
-                            flip_idx = Some(idx);
-                            break;
+                    let mut gray_mask = 0u64;
+                    for step in 1u64..(1u64 << p_eff) {
+                        let idx = step.trailing_zeros() as usize;
+                        gray_mask ^= 1u64 << idx;
+                        let weight = gray_mask.count_ones() as usize;
+                        flip_gf1(&mut workspace.test_word[workspace.selected_coords[idx]]);
+                        if let Some(report) = state.run_trial(self, weight, workspace)? {
+                            out.copy_from_slice(&workspace.best_word);
+                            return Ok(report);
                         }
-                        *bit = 0;
                     }
-                    let Some(idx) = flip_idx else {
-                        break;
-                    };
+                } else {
+                    workspace.gray_bits[..p_eff].fill(0);
+                    workspace.counter_bits[..p_eff].fill(0);
+                    let mut weight = 0usize;
 
-                    let next_bit = workspace.gray_bits[idx] ^ 1;
-                    workspace.gray_bits[idx] = next_bit;
-                    if next_bit == 1 {
-                        perturbation_weight += 1;
-                    } else {
-                        perturbation_weight -= 1;
+                    loop {
+                        if let Some(report) = state.run_trial(self, weight, workspace)? {
+                            out.copy_from_slice(&workspace.best_word);
+                            return Ok(report);
+                        }
+
+                        let mut flip_idx = None;
+                        for (idx, bit) in workspace.counter_bits[..p_eff].iter_mut().enumerate() {
+                            if *bit == 0 {
+                                *bit = 1;
+                                flip_idx = Some(idx);
+                                break;
+                            }
+                            *bit = 0;
+                        }
+                        let Some(idx) = flip_idx else {
+                            break;
+                        };
+
+                        let next_bit = workspace.gray_bits[idx] ^ 1;
+                        workspace.gray_bits[idx] = next_bit;
+                        if next_bit == 1 {
+                            weight += 1;
+                        } else {
+                            weight -= 1;
+                        }
+                        flip_gf1(&mut workspace.test_word[workspace.selected_coords[idx]]);
                     }
-                    flip_gf1(&mut workspace.test_word[workspace.selected_coords[idx]]);
                 }
             }
             Pattern::Prefixes { step, .. } => {
@@ -363,6 +382,11 @@ impl BinarySearchState {
         }
 
         self.decoder_hits += 1;
+        if self.best_score.is_some() && workspace.cand_word == workspace.best_word {
+            self.supported_candidates += 1;
+            return Ok(None);
+        }
+
         let Some(score) = workspace.cache.score_candidate(&workspace.cand_word) else {
             return Ok(None);
         };
@@ -389,8 +413,11 @@ impl BinarySearchState {
         let Some(d) = chase.config.limits.min_distance else {
             return Ok(None);
         };
-        let cache = &workspace.cache;
-        if !cache.certifies_ml(&workspace.cand_word, score, d.get()) {
+        workspace.cache.ensure_full_order();
+        if !workspace
+            .cache
+            .certifies_ml(&workspace.cand_word, score, d.get())
+        {
             return Ok(None);
         }
 
@@ -424,21 +451,8 @@ impl BinarySearchState {
 }
 
 #[inline]
-fn bit_to_elem(bit: u8) -> Elem<Gf1> {
-    if bit == 0 {
-        Elem::<Gf1>::ZERO
-    } else {
-        Elem::<Gf1>::ONE
-    }
-}
-
-#[inline]
 fn flip_gf1(sym: &mut Elem<Gf1>) {
-    *sym = if sym.is_zero() {
-        Elem::<Gf1>::ONE
-    } else {
-        Elem::<Gf1>::ZERO
-    };
+    *sym = Elem::<Gf1>::from_raw(sym.to_raw() ^ 1);
 }
 
 #[cfg(test)]
@@ -747,5 +761,97 @@ mod tests {
         let mut ws1 = c1.workspace::<i8>().unwrap();
         let mut out = [Elem::<Gf1>::ZERO; 4];
         let _ = c3.decode_into(&[1i8; 4], &mut out, &mut ws1);
+    }
+
+    #[test]
+    fn zero_positions_duplicate_hits_ties_and_large_positions() {
+        // p = 0 (select_k == 0) with and without min_distance.
+        let inner5 = MockRepDecoder::new(5, 1);
+        let c0_unbounded = BinaryDecoder::new(&inner5, BinaryConfig::chase_ii(0), classify);
+        let mut ws0 = c0_unbounded.workspace::<i8>().unwrap();
+        let mut out5 = [Elem::<Gf1>::ONE; 5];
+        let rep0 = c0_unbounded
+            .decode_into(&[10i8, 10, 10, 10, -1], &mut out5, &mut ws0)
+            .unwrap();
+        assert_eq!(out5, [Elem::<Gf1>::ZERO; 5]);
+        assert_eq!(rep0.attempted_trials, 1);
+        assert_eq!(rep0.score, Score::Integer(1));
+        assert_eq!(rep0.termination, Termination::SearchComplete);
+
+        let d5 = NonZeroUsize::new(5).unwrap();
+        let c0_ml = BinaryDecoder::new(
+            &inner5,
+            BinaryConfig::chase_ii(0).with_limits(Limits::unbounded().with_min_distance(d5)),
+            classify,
+        );
+        let rep0_ml = c0_ml
+            .decode_into(&[10i8, 10, 10, 10, -1], &mut out5, &mut ws0)
+            .unwrap();
+        assert_eq!(rep0_ml.termination, Termination::CertifiedMl);
+        assert!(rep0_ml.certified_ml);
+
+        // Duplicate cand_word == best_word fast-path (uncertified incumbent matched again).
+        let c3_dup = BinaryDecoder::new(&inner5, BinaryConfig::chase_ii(3), classify);
+        let mut ws3 = c3_dup.workspace::<i8>().unwrap();
+        let rep_dup = c3_dup
+            .decode_into(&[10i8, 10, 2, 3, -1], &mut out5, &mut ws3)
+            .unwrap();
+        assert_eq!(out5, [Elem::<Gf1>::ZERO; 5]);
+        assert_eq!(rep_dup.attempted_trials, 8);
+        assert_eq!(rep_dup.decoder_hits, rep_dup.supported_candidates);
+        assert!(rep_dup.decoder_hits >= 2);
+        assert_eq!(rep_dup.winning_perturbation, 0);
+        assert_eq!(rep_dup.score, Score::Integer(1));
+
+        // Tie score between distinct codewords (0^6 vs 1^6) where e == d fails ML certification.
+        let inner6 = MockRepDecoder::new(6, 1);
+        let d3 = NonZeroUsize::new(3).unwrap();
+        let c6_tie = BinaryDecoder::new(
+            &inner6,
+            BinaryConfig::chase_ii(6).with_limits(Limits::unbounded().with_min_distance(d3)),
+            classify,
+        );
+        let mut ws6 = c6_tie.workspace::<i8>().unwrap();
+        let mut out6 = [Elem::<Gf1>::ONE; 6];
+        let rep_tie = c6_tie
+            .decode_into(&[2i8, 2, 2, -2, -2, -2], &mut out6, &mut ws6)
+            .unwrap();
+        assert_eq!(rep_tie.score, Score::Integer(6));
+        assert_eq!(rep_tie.termination, Termination::SearchComplete);
+
+        // Large positions (> 16, <= 63) exercising select_k > 16 and lazy ensure_full_order.
+        let inner24 = MockRepDecoder::new(24, 1);
+        let d24 = NonZeroUsize::new(24).unwrap();
+        let max6 = NonZeroUsize::new(6).unwrap();
+        let c20_all = BinaryDecoder::new(
+            &inner24,
+            BinaryConfig::chase_ii(20).with_limits(Limits::unbounded().with_max_trials(max6)),
+            classify,
+        );
+        let mut ws20 = c20_all.workspace::<i8>().unwrap();
+        let mut obs24 = [5i8; 24];
+        obs24[0] = -1;
+        let mut out24 = [Elem::<Gf1>::ONE; 24];
+        let err20 = c20_all
+            .decode_into(&obs24, &mut out24, &mut ws20)
+            .unwrap_err();
+        let expected20 = DecodeError::Engine(Error::BudgetExhausted { attempted: 6 });
+        assert_eq!(err20, expected20);
+
+        // Clear all errors via PrefixStep::All with positions > 16 and min_distance certification.
+        let c20_pre = BinaryDecoder::new(
+            &inner24,
+            BinaryConfig::prefixes(20, PrefixStep::All)
+                .with_limits(Limits::unbounded().with_min_distance(d24)),
+            classify,
+        );
+        obs24[1] = -2;
+        obs24[2] = -3;
+        let rep20 = c20_pre.decode_into(&obs24, &mut out24, &mut ws20).unwrap();
+        assert_eq!(out24, [Elem::<Gf1>::ZERO; 24]);
+        assert_eq!(rep20.attempted_trials, 3);
+        assert_eq!(rep20.winning_perturbation, 2);
+        assert_eq!(rep20.termination, Termination::CertifiedMl);
+        assert!(rep20.certified_ml);
     }
 }

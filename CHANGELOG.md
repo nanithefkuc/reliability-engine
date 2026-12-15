@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- `reliability_engine::metric`: added `ingest_partial` with small-`k` insertion
+  top-`k` selection (`select_top_small`), partial prefix partitioning
+  (`partition_and_sort_prefix`), lazy full-order completion (`ensure_full_order`),
+  and chunked `u64` / `u8` mismatch scanning (`visit_mismatches`) in `score_candidate`
+  and `certifies_ml`.
+- `reliability_engine::chase`: updated `BinaryDecoder` to ingest only the
+  needed least-reliable positions, drive `AllSubsets` patterns with bitmask
+  trailing-zero Gray schedules when `p <= 63`, and copy precomputed hard `Gf1`
+  vectors directly from cache. See [BENCHMARKS.md](BENCHMARKS.md) for updated
+  locked measurements.
+
 ## [0.1.0] - Unreleased
 
 ### Added
