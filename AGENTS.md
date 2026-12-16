@@ -7,7 +7,7 @@ ecosystem rules live in root `AGENTS.md`, `RULES.md`, and `CONTRIBUTING.md`.
 ## Toolchain, Dependencies & Remote Commands (`U1`, `U5`, `U7`)
 
 - Package: `reliability-engine` (`0.1.0`, MSRV `1.93`, edition `2024`, `#![no_std]` + `alloc`, `#![forbid(unsafe_code)]`, `#![warn(missing_docs)]`, MIT license `U6`).
-- Exact-pinned dependencies: `fgf =4.5.0` (`alloc`), `gfm =2.2.3` (`alloc`), `softmetric =0.1.0`, `linear-code =0.2.0` (`matrix`), optional `rayon` (`parallel`). Dev-only: `wchannel` (`tag = "v0.2.0"`, `U8`), `criterion =0.8.2` (`not(wasm)`). Never add `rand` at runtime or copyleft linkage.
+- SemVer caret dependency floors (`U4`): `fgf = "4.5.0"` (`alloc`), `gfm = "2.2.3"` (`alloc`), `softmetric = "0.1.0"`, `linear-code = "0.2.0"` (`matrix`), optional `rayon` (`parallel`). Dev-only: `wchannel` (`tag = "v0.2.0"`, `U8`), `criterion = "0.8"` (`not(wasm)`). Never add `rand` at runtime or copyleft linkage.
 - Remote execution (`U1`, `B2`): run all builds/tests/benchmarks on compute nodes via `just`:
   - `just doctor` — verify toolchain and optional binaries.
   - `just test [ARGS]` / `just test tiers` — run `--all-features` tests or iterate `SIMD_BACKEND={v4,v3,v2,v1,scalar}`.
