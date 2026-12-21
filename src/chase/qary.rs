@@ -236,8 +236,9 @@ where
             });
         }
 
-        workspace.cache.ingest(observation);
-        let p_eff = positions.min(workspace.cache.erasable_count);
+        let p_eff = workspace
+            .cache
+            .ingest_partial_prefix(observation, positions);
         workspace.selected_coords[..p_eff].copy_from_slice(&workspace.cache.asc_order[..p_eff]);
         workspace.test_word.copy_from_slice(&workspace.cache.hard);
         workspace.digits[..p_eff].fill(0);
@@ -350,8 +351,15 @@ impl QarySearchState {
         }
 
         self.decoder_hits += 1;
-        let cache = &workspace.cache;
-        let Some(score) = cache.score_candidate(observation, &workspace.cand_word) else {
+        if self.best_score.is_some() && workspace.cand_word == workspace.best_word {
+            self.supported_candidates += 1;
+            return Ok(None);
+        }
+
+        let Some(score) = workspace
+            .cache
+            .score_candidate(observation, &workspace.cand_word)
+        else {
             return Ok(None);
         };
         self.supported_candidates += 1;
@@ -377,7 +385,11 @@ impl QarySearchState {
         let Some(d) = chase.config.limits.min_distance else {
             return Ok(None);
         };
-        if !cache.certifies_ml(&workspace.cand_word, &score, d.get()) {
+        workspace.cache.ensure_full_order();
+        if !workspace
+            .cache
+            .certifies_ml(&workspace.cand_word, &score, d.get())
+        {
             return Ok(None);
         }
 
@@ -703,5 +715,57 @@ mod tests {
         let view = QaryView::<Gf8>::from_normalized(&slab).unwrap();
         let mut out = [elem(0); 3];
         let _ = c4.decode_into(view, &mut out, &mut ws2);
+    }
+
+    #[test]
+    fn duplicate_candidate_skip_and_large_positions() {
+        // Radius 1 on length 5 repetition: multiple perturbations decode to the
+        // same uncertified incumbent codeword (`[0; 5]`), hitting the duplicate skip.
+        let inner = MockQaryRepDecoder::new(5, 1);
+        let cfg = QaryConfig::new(3, NonZeroUsize::new(2).unwrap());
+        let chase = QaryDecoder::new(&inner, cfg, classify);
+        let mut ws = chase.workspace().unwrap();
+        let mut slab = [-4.0f32; 40];
+        for i in 0..5 {
+            slab[i * 8] = 0.0;
+        }
+        slab[4 * 8] = -0.2;
+        slab[4 * 8 + 1] = 0.0;
+        slab[3 * 8 + 2] = -0.4;
+        slab[2 * 8 + 3] = -0.6;
+        let view = QaryView::<Gf8>::from_normalized(&slab).unwrap();
+        let mut out = [elem(7); 5];
+        let rep = chase.decode_into(view, &mut out, &mut ws).unwrap();
+        assert_eq!(out, [elem(0); 5]);
+        assert_eq!(rep.decoder_hits, rep.supported_candidates);
+        assert!(rep.decoder_hits >= 2);
+        assert_eq!(rep.winning_perturbation, 0);
+
+        // Large positions (> 16) exercises partition_and_sort_prefix on QaryObsCache.
+        let inner20 = MockQaryRepDecoder::new(20, 1);
+        let cfg20 = QaryConfig::new(18, NonZeroUsize::new(2).unwrap())
+            .with_limits(Limits::unbounded().with_max_trials(NonZeroUsize::new(3).unwrap()));
+        let chase20 = QaryDecoder::new(&inner20, cfg20, classify);
+        let mut ws20 = chase20.workspace().unwrap();
+        let mut slab20 = [-3.0f32; 20 * 8];
+        for i in 0..20 {
+            slab20[i * 8] = 0.0;
+            slab20[i * 8 + 1] = -0.1 * f32::from(u8::try_from(i + 1).unwrap());
+        }
+        // Corrupt 4 positions beyond radius 1 so budget runs out cleanly.
+        for i in [0, 1, 2, 3] {
+            slab20[i * 8] = -0.5;
+            slab20[i * 8 + 2] = 0.0;
+        }
+        let view20 = QaryView::<Gf8>::from_normalized(&slab20).unwrap();
+        let mut out20 = [elem(5); 20];
+        let err = chase20
+            .decode_into(view20, &mut out20, &mut ws20)
+            .unwrap_err();
+        assert_eq!(
+            err,
+            DecodeError::Engine(Error::BudgetExhausted { attempted: 3 })
+        );
+        assert_eq!(out20, [elem(5); 20]);
     }
 }

@@ -70,6 +70,7 @@ pub(super) trait GmdContext<F: Field> {
         base_lhs: &DyadicSum,
         total_w: &DyadicSum,
     ) -> bool;
+    fn ensure_full_order(&mut self);
     fn certifies_ml(&self, candidate: &[Elem<F>], score: InternalCost, min_distance: usize)
     -> bool;
 }
@@ -111,6 +112,10 @@ impl GmdContext<Gf1> for BinaryContext<'_> {
         total_w: &DyadicSum,
     ) -> bool {
         self.cache.check_forney(candidate, base_lhs, total_w)
+    }
+
+    fn ensure_full_order(&mut self) {
+        self.cache.ensure_full_order();
     }
 
     fn certifies_ml(
@@ -385,6 +390,7 @@ impl<'d, D: UniqueDecoder, P> Decoder<'d, D, P> {
         let mut decoder_hits = 0usize;
         let mut supported_candidates = 0usize;
         let mut best: Option<(InternalCost, usize)> = None;
+        let mut has_prev_forney = false;
 
         let erasable = ctx.erasable_count();
         for s in ErasureSchedule::new(self.config.schedule, erasable) {
@@ -402,6 +408,16 @@ impl<'d, D: UniqueDecoder, P> Decoder<'d, D, P> {
                 }
             }
             decoder_hits += 1;
+
+            if forney.is_some() {
+                if has_prev_forney && cand_word == best_word {
+                    supported_candidates += 1;
+                    continue;
+                }
+            } else if best.is_some() && cand_word == best_word {
+                supported_candidates += 1;
+                continue;
+            }
 
             let Some(cand_cost) = ctx.score_candidate(cand_word) else {
                 continue;
@@ -421,6 +437,8 @@ impl<'d, D: UniqueDecoder, P> Decoder<'d, D, P> {
                         certified_ml: false,
                     });
                 }
+                best_word.copy_from_slice(cand_word);
+                has_prev_forney = true;
                 continue;
             }
 
@@ -441,21 +459,21 @@ impl<'d, D: UniqueDecoder, P> Decoder<'d, D, P> {
                 },
             };
 
-            if check_cert
-                && let Some(d) = cert_d
-                && ctx.certifies_ml(cand_word, cand_cost, d)
-            {
-                let (best_cost, winning_erasures) = best.expect("incumbent initialized");
-                out.copy_from_slice(best_word);
-                return Ok(Report {
-                    attempted_trials,
-                    decoder_hits,
-                    supported_candidates,
-                    winning_erasures,
-                    score: best_cost.to_score(),
-                    termination: Termination::CertifiedMl,
-                    certified_ml: true,
-                });
+            if check_cert && let Some(d) = cert_d {
+                ctx.ensure_full_order();
+                if ctx.certifies_ml(cand_word, cand_cost, d) {
+                    let (best_cost, winning_erasures) = best.expect("incumbent initialized");
+                    out.copy_from_slice(best_word);
+                    return Ok(Report {
+                        attempted_trials,
+                        decoder_hits,
+                        supported_candidates,
+                        winning_erasures,
+                        score: best_cost.to_score(),
+                        termination: Termination::CertifiedMl,
+                        certified_ml: true,
+                    });
+                }
             }
         }
 

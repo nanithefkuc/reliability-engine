@@ -70,6 +70,10 @@ impl<F: Field> GmdContext<F> for QaryContext<'_, F> {
         self.cache.check_forney(candidate, base_lhs, total_w)
     }
 
+    fn ensure_full_order(&mut self) {
+        self.cache.ensure_full_order();
+    }
+
     fn certifies_ml(
         &self,
         candidate: &[Elem<F>],
@@ -155,7 +159,11 @@ impl<'d, D: UniqueDecoder, P> Decoder<'d, D, P> {
             workspace.cache.len
         );
         if n > 0 {
-            workspace.cache.ingest(observation);
+            let max_s = match self.config.schedule {
+                super::Schedule::ParityMatched { min_distance, .. } => min_distance.get() - 1,
+                super::Schedule::Consecutive { max_erasures } => max_erasures,
+            };
+            let _ = workspace.cache.ingest_partial_prefix(observation, max_s);
         }
         let mut ctx = QaryContext {
             cache: &mut workspace.cache,

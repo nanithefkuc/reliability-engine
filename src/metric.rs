@@ -175,6 +175,22 @@ impl DyadicSum {
         debug_assert_eq!(carry, 0, "DyadicSum::double_in_place overflowed 384 bits");
     }
 
+    /// Exact subtraction `self - rhs` assuming `self >= rhs`.
+    #[inline]
+    #[must_use]
+    pub(crate) fn sub_exact(&self, rhs: &Self) -> Self {
+        let mut out = [0u64; 6];
+        let mut borrow = 0u64;
+        for i in 0..6 {
+            let (d1, b1) = self.limbs[i].overflowing_sub(rhs.limbs[i]);
+            let (d2, b2) = d1.overflowing_sub(borrow);
+            out[i] = d2;
+            borrow = u64::from(b1) + u64::from(b2);
+        }
+        debug_assert_eq!(borrow, 0, "DyadicSum::sub_exact underflowed");
+        Self { limbs: out }
+    }
+
     /// Exact comparison from MSB limb down to LSB limb.
     #[inline]
     #[must_use]
@@ -721,15 +737,29 @@ impl BinaryObsCache {
     }
 }
 
+/// Conservative IEEE-754 binary64 relative error slack for nonnegative `f32`
+/// recursive or LUT sums with at most `max_roundings` rounding steps (`<= 2^30`).
+#[inline]
+pub(crate) fn f64_sum_slack(max_roundings: usize) -> f64 {
+    debug_assert!(max_roundings <= (1usize << 30));
+    const STEP: f64 = f64::from_bits(0x3CC0_0000_0000_0000); // 2^-51 = 4 * u
+    #[allow(clippy::cast_precision_loss)]
+    {
+        (max_roundings.saturating_add(1) as f64) * STEP
+    }
+}
+
 /// Reusable preprocessing buffers for q-ary Chase and GMD observations.
 pub(crate) struct QaryObsCache<F: Field> {
     pub(crate) len: usize,
     pub(crate) order: usize,
     pub(crate) hard: Vec<Elem<F>>,
     pub(crate) singleton: Vec<bool>,
+    pub(crate) has_singleton: bool,
     pub(crate) margin: Vec<f32>,
     pub(crate) asc_order: Vec<usize>,
     pub(crate) erasable_count: usize,
+    order_ready: bool,
     pub(crate) top_indices: Vec<usize>,
     pub(crate) top_scratch: Vec<usize>,
     pub(crate) forney_w: Vec<f32>,
@@ -746,44 +776,132 @@ impl<F: Field> QaryObsCache<F> {
             order,
             hard: try_vec_filled(len, Elem::<F>::ZERO)?,
             singleton: try_vec_filled(len, false)?,
+            has_singleton: false,
             margin: try_vec_filled(len, 0.0f32)?,
             asc_order: try_vec_filled(len, 0usize)?,
             erasable_count: 0,
+            order_ready: true,
             top_indices: try_vec_filled(order, 0usize)?,
             top_scratch: try_vec_filled(order, 0usize)?,
             forney_w: try_vec_filled(len, 0.0f32)?,
         })
     }
 
-    pub(crate) fn ingest(&mut self, view: QaryView<'_, F>) {
+    fn ingest_fields(&mut self, view: QaryView<'_, F>) {
         debug_assert_eq!(view.rows(), self.len);
         debug_assert_eq!(view.order(), self.order);
         view.hard_into(&mut self.hard);
+        let mut singleton_count = 0usize;
+        let k = self.order.min(2);
         for i in 0..self.len {
             let row = view.row(i).expect("validated row index").as_slice();
-            let k = self.order.min(2);
             let kept =
                 select_top_indices(row, k, &mut self.top_indices[..k], &mut self.top_scratch);
             debug_assert!(kept >= 1);
             if kept < 2 {
                 self.singleton[i] = true;
                 self.margin[i] = 0.0;
+                singleton_count += 1;
             } else {
                 self.singleton[i] = false;
                 let neg_ll = -row[self.top_indices[1]];
                 self.margin[i] = if neg_ll == 0.0 { 0.0 } else { neg_ll };
             }
-            self.asc_order[i] = i;
         }
-        let singleton = &self.singleton;
+        self.has_singleton = singleton_count != 0;
+        self.erasable_count = self.len - singleton_count;
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn ingest(&mut self, view: QaryView<'_, F>) {
+        self.ingest_fields(view);
+        self.order_ready = false;
+        self.ensure_full_order();
+    }
+
+    /// Populate observation fields and place up to `select_k` least-reliable
+    /// non-singleton coordinates in ascending `(margin, index)` order at the
+    /// front of `self.asc_order`, deferring full sorting until required.
+    pub(crate) fn ingest_partial_prefix(
+        &mut self,
+        view: QaryView<'_, F>,
+        select_k: usize,
+    ) -> usize {
+        self.ingest_fields(view);
+        self.order_ready = false;
+
+        let p_eff = select_k.min(self.erasable_count);
+        if p_eff == 0 {
+            return 0;
+        }
+
+        if select_k <= 16 {
+            let count = select_top_small(
+                self.has_singleton,
+                &self.singleton,
+                self.margin.iter().map(|&m| {
+                    debug_assert!(m.is_finite() && !m.is_sign_negative());
+                    u64::from(m.to_bits())
+                }),
+                select_k,
+                &mut self.asc_order,
+            );
+            debug_assert_eq!(count, p_eff);
+            return count;
+        }
+
+        let erasable = if !self.has_singleton {
+            for (slot, i) in self.asc_order.iter_mut().zip(0..self.len) {
+                *slot = i;
+            }
+            self.len
+        } else {
+            let mut count = 0usize;
+            for (i, &is_sing) in self.singleton.iter().enumerate() {
+                if !is_sing {
+                    self.asc_order[count] = i;
+                    count += 1;
+                }
+            }
+            count
+        };
+        debug_assert_eq!(erasable, self.erasable_count);
+
         let margin = &self.margin;
-        self.asc_order.sort_unstable_by(|&a, &b| {
-            singleton[a]
-                .cmp(&singleton[b])
-                .then_with(|| margin[a].total_cmp(&margin[b]))
-                .then_with(|| a.cmp(&b))
+        partition_and_sort_prefix(&mut self.asc_order[..erasable], p_eff, |&a, &b| {
+            margin[a].total_cmp(&margin[b]).then_with(|| a.cmp(&b))
         });
-        self.erasable_count = self.asc_order.partition_point(|&i| !self.singleton[i]);
+        p_eff
+    }
+
+    /// Ensure `asc_order` holds all coordinates sorted ascending by
+    /// `(singleton, margin, index)`.
+    pub(crate) fn ensure_full_order(&mut self) {
+        if self.order_ready {
+            return;
+        }
+        for (slot, i) in self.asc_order.iter_mut().zip(0..self.len) {
+            *slot = i;
+        }
+        let margin = &self.margin;
+        if !self.has_singleton {
+            self.asc_order
+                .sort_unstable_by(|&a, &b| margin[a].total_cmp(&margin[b]).then_with(|| a.cmp(&b)));
+            debug_assert_eq!(self.erasable_count, self.len);
+        } else {
+            let singleton = &self.singleton;
+            self.asc_order.sort_unstable_by(|&a, &b| {
+                singleton[a]
+                    .cmp(&singleton[b])
+                    .then_with(|| margin[a].total_cmp(&margin[b]))
+                    .then_with(|| a.cmp(&b))
+            });
+            debug_assert_eq!(
+                self.erasable_count,
+                self.asc_order.partition_point(|&i| !self.singleton[i])
+            );
+        }
+        self.order_ready = true;
     }
 
     /// Evaluate support and exact q-ary discrepancy `sum_i -l_i(c_i)`.
@@ -814,6 +932,7 @@ impl<F: Field> QaryObsCache<F> {
         score: &DyadicSum,
         min_distance: usize,
     ) -> bool {
+        debug_assert!(self.order_ready);
         let mut e = 0usize;
         for (i, &sym) in candidate.iter().enumerate() {
             if sym != self.hard[i] {
@@ -1149,5 +1268,83 @@ mod tests {
         let mut f_bad_tail = fcache.hard_elem.clone();
         f_bad_tail[33] = Elem::<Gf1>::from_raw(f_bad_tail[33].to_raw() ^ 1);
         assert_eq!(fcache.score_candidate(&f_bad_tail), None);
+    }
+
+    #[test]
+    fn dyadic_sub_exact_and_f64_slack_and_qary_ingest_partial() {
+        use fgf::FiniteField;
+        use fgf::binary::Polynomial;
+        use softmetric::qary::QarySlab;
+        type Gf4 = FiniteField<2, 2, Polynomial<0x7>>;
+
+        // Multi-limb borrow in sub_exact.
+        let mut a = DyadicSum::ZERO;
+        a.add_f32(2.0f32.powi(100));
+        let mut b = DyadicSum::ZERO;
+        b.add_f32(1.0);
+        b.add_f32(2.0f32.powi(-54));
+        let mut sum = a;
+        sum.add_assign(&b);
+        assert_eq!(sum.sub_exact(&b), a);
+        assert_eq!(sum.sub_exact(&a), b);
+        assert_eq!(a.sub_exact(&a), DyadicSum::ZERO);
+        assert!(f64_sum_slack(0) > 0.0);
+        assert!(f64_sum_slack(64) > f64_sum_slack(1));
+
+        // QaryObsCache::ingest_partial_prefix matches ingest across k = 0, small, large,
+        // with and without singletons, and ensure_full_order is idempotent.
+        let n = 24usize;
+        let mut slab_fin = QarySlab::<Gf4>::uniform(n).unwrap();
+        for i in 0..n {
+            let m = 0.25 * f32::from(u8::try_from((i * 5) % 9).unwrap());
+            let mut row = [-m - 1.0, -m - 1.0, -m - 1.0, -m - 1.0];
+            row[i % 4] = 0.0;
+            row[(i + 1) % 4] = -m;
+            slab_fin
+                .as_view_mut()
+                .set_row_log_likelihoods(i, &row)
+                .unwrap();
+        }
+        let mut slab_sing = QarySlab::<Gf4>::uniform(n).unwrap();
+        for i in 0..n {
+            let m = 0.25 * f32::from(u8::try_from((i * 5) % 9).unwrap());
+            let mut row = [-m - 1.0, -m - 1.0, -m - 1.0, -m - 1.0];
+            row[i % 4] = 0.0;
+            row[(i + 1) % 4] = -m;
+            slab_sing
+                .as_view_mut()
+                .set_row_log_likelihoods(i, &row)
+                .unwrap();
+        }
+        let e0 = Elem::<Gf4>::ZERO;
+        slab_sing.as_view_mut().set_row_certain(0, e0);
+        slab_sing.as_view_mut().set_row_certain(10, e0);
+        slab_sing.as_view_mut().set_row_certain(23, e0);
+
+        for slab in [&slab_fin, &slab_sing] {
+            let view = slab.as_view();
+            let mut full = QaryObsCache::<Gf4>::new(n).unwrap();
+            full.ingest(view);
+            assert!(full.order_ready);
+
+            let mut part = QaryObsCache::<Gf4>::new(n).unwrap();
+            for k in [0usize, 1, 4, 16, 17, 22, 24, 30] {
+                let p_eff = part.ingest_partial_prefix(view, k);
+                assert_eq!(p_eff, k.min(full.erasable_count));
+                assert!(!part.order_ready);
+                assert_eq!(part.hard, full.hard);
+                assert_eq!(part.singleton, full.singleton);
+                assert_eq!(part.has_singleton, full.has_singleton);
+                assert_eq!(part.erasable_count, full.erasable_count);
+                assert_eq!(&part.asc_order[..p_eff], &full.asc_order[..p_eff]);
+
+                part.ensure_full_order();
+                assert!(part.order_ready);
+                assert_eq!(part.asc_order, full.asc_order);
+                // Second call hits order_ready fast return.
+                part.ensure_full_order();
+                assert_eq!(part.asc_order, full.asc_order);
+            }
+        }
     }
 }

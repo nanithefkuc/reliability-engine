@@ -2,7 +2,7 @@
 
 use crate::alloc_util::{checked_mul, try_vec_capacity, try_vec_filled};
 use crate::error::Error;
-use crate::metric::{DyadicSum, InternalCost, LlrKind};
+use crate::metric::{DyadicSum, LlrKind};
 use crate::osd::mrb::Gf256Aes;
 use crate::search::{Score, Termination};
 use alloc::vec::Vec;
@@ -32,7 +32,8 @@ pub struct Report {
 pub(crate) struct StackFrame {
     pub(crate) next_j: usize,
     pub(crate) chosen_j: usize,
-    pub(crate) saved_cost: InternalCost,
+    pub(crate) saved_int: u64,
+    pub(crate) saved_f64: f64,
 }
 
 /// Reusable scratch and preallocated MRB elimination state for [`super::Decoder`].
@@ -70,12 +71,24 @@ pub struct Workspace<L: Llr> {
     pub(crate) a_int: Vec<u64>,
     pub(crate) a_f32: Vec<f32>,
     pub(crate) prefix_lb_int: Vec<u64>,
+    pub(crate) prefix_lb_f64: Vec<f64>,
     pub(crate) prefix_lb_dyadic: Vec<DyadicSum>,
     pub(crate) lut_u16: Vec<u16>,
     pub(crate) lut_u32: Vec<u32>,
+    pub(crate) lut_f64: Vec<f64>,
+    pub(crate) use_lut_f64: bool,
+    pub(crate) f64_slack: f64,
+    pub(crate) best_reject_thresh: f64,
     pub(crate) cur_flips: Vec<usize>,
     pub(crate) best_flips: Vec<usize>,
     pub(crate) dfs_stack: Vec<StackFrame>,
+    pub(crate) order_prefix_int: Vec<u64>,
+    pub(crate) order_prefix_dyadic: Vec<DyadicSum>,
+    pub(crate) order_prefix_ready: bool,
+    pub(crate) bottom_d_has_known: bool,
+    pub(crate) bottom_d_stamped: bool,
+    pub(crate) bottom_d_stamp: u64,
+    pub(crate) rev_rank: Vec<usize>,
     pub(crate) discrep_stamp: Vec<u64>,
     pub(crate) stamp: u64,
     pub(crate) cand_bits: Vec<u8>,
@@ -208,6 +221,11 @@ impl<L: Llr> Workspace<L> {
         } else {
             Vec::new()
         };
+        let prefix_lb_f64 = if need_search && !is_int {
+            try_vec_filled(dimension + 1, 0.0f64)?
+        } else {
+            Vec::new()
+        };
         let prefix_lb_dyadic = if need_search && !is_int {
             try_vec_filled(dimension + 1, DyadicSum::ZERO)?
         } else {
@@ -229,6 +247,12 @@ impl<L: Llr> Workspace<L> {
         } else {
             Vec::new()
         };
+        let lut_f64 = if need_search && !is_int {
+            let per_word = if h > 256 { 16 * 16 } else { 8 * 256 };
+            try_vec_filled(checked_mul(parity_words, per_word)?, 0.0f64)?
+        } else {
+            Vec::new()
+        };
         let cur_flips = if need_search {
             try_vec_capacity(max_order)?
         } else {
@@ -241,6 +265,21 @@ impl<L: Llr> Workspace<L> {
         };
         let dfs_stack = if need_search {
             try_vec_capacity(max_order)?
+        } else {
+            Vec::new()
+        };
+        let order_prefix_int = if active && is_int {
+            try_vec_filled(length + 1, 0u64)?
+        } else {
+            Vec::new()
+        };
+        let order_prefix_dyadic = if active && !is_int {
+            try_vec_filled(length + 1, DyadicSum::ZERO)?
+        } else {
+            Vec::new()
+        };
+        let rev_rank = if active {
+            try_vec_filled(length, 0usize)?
         } else {
             Vec::new()
         };
@@ -279,12 +318,24 @@ impl<L: Llr> Workspace<L> {
             a_int,
             a_f32,
             prefix_lb_int,
+            prefix_lb_f64,
             prefix_lb_dyadic,
             lut_u16,
             lut_u32,
+            lut_f64,
+            use_lut_f64: false,
+            f64_slack: 0.0,
+            best_reject_thresh: 0.0,
             cur_flips,
             best_flips,
             dfs_stack,
+            order_prefix_int,
+            order_prefix_dyadic,
+            order_prefix_ready: false,
+            bottom_d_has_known: false,
+            bottom_d_stamped: false,
+            bottom_d_stamp: 0,
+            rev_rank,
             discrep_stamp,
             stamp: 0,
             cand_bits,

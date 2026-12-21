@@ -1,5 +1,9 @@
 //! Most Reliable Basis (MRB) ordering and allocation-free GF(2) elimination
 //! via [`gfm::dense::Ple`] over `GF(2^8)` with exact check-side matroid duality.
+//!
+//! `gfm::dense::Ple<Gf256Aes>` (`unit_char2` fast-path) is intentionally retained
+//! over `gfm::bits::Ple::redecompose`, which is slower across OSD matrix shapes
+//! until upstream `nanithefkuc/gfm#74` lands.
 
 use crate::alloc_util::{checked_mul, try_vec_filled};
 use crate::error::Error;
