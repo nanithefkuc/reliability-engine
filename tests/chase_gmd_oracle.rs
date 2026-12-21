@@ -725,4 +725,41 @@ fn qary_chase_and_gmd_against_rs7_3_gf8_oracle() {
         .expect("qary consecutive gmd ok");
     assert_eq!(out_gmd, oracle_cw);
     assert_eq!(rep_gc.termination, Termination::CertifiedMl);
+
+    // Duplicate-candidate skip in GMD Likelihood (s = 0 and s = 1 return same uncertified incumbent)
+    // and Forney (two erasure trials return same supported word that fails Forney).
+    let mut dup_slab = QarySlab::<Gf8>::certain(&[e(0); 7]).expect("certain");
+    {
+        let mut vm = dup_slab.as_view_mut();
+        for coord in 0..2 {
+            vm.set_row_log_likelihoods(coord, &[-0.2, 0.0, -3.0, -3.0, -3.0, -3.0, -3.0, -3.0])
+                .expect("corrupt");
+        }
+        vm.set_row_log_likelihoods(2, &[0.0, 0.0, -3.0, -3.0, -3.0, -3.0, -3.0, -3.0])
+            .expect("weak");
+    }
+    let gmd_dup_lik = GmdDecoder::new(
+        &rs,
+        GmdConfig::new(Schedule::Consecutive { max_erasures: 2 }),
+        classify_fixture,
+    );
+    let rep_dup_lik = gmd_dup_lik
+        .decode_qary_into(dup_slab.as_view(), &mut out_gmd, &mut gmd_qws)
+        .expect("dup lik ok");
+    assert_eq!(out_gmd, [e(0); 7]);
+    assert!(rep_dup_lik.decoder_hits >= 2);
+    assert_eq!(rep_dup_lik.decoder_hits, rep_dup_lik.supported_candidates);
+    assert_eq!(rep_dup_lik.winning_erasures, 0);
+
+    let gmd_dup_fn = GmdDecoder::new(
+        &rs,
+        GmdConfig::new(sched_q5).with_decision(Decision::Forney { threshold: 0.2 }),
+        classify_fixture,
+    );
+    out_gmd = sentinel7;
+    let err_dup_fn = gmd_dup_fn
+        .decode_qary_into(dup_slab.as_view(), &mut out_gmd, &mut gmd_qws)
+        .expect_err("dup forney fails");
+    assert_eq!(err_dup_fn, DecodeError::Engine(Error::NoCandidate));
+    assert_eq!(out_gmd, sentinel7);
 }

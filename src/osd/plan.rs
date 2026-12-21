@@ -937,6 +937,132 @@ mod tests {
                 .unwrap();
         assert_eq!(out_i16, oracle_i16);
         assert_eq!(rep_i16.score, rep_oracle_i16.score);
+
+        // Also exercise wide f32 nibble LUT pre-filter (`h > 256`).
+        let mut ws_f32 = dec.workspace::<f32>().unwrap();
+        let mut obs_f32 = vec![1.5f32; n];
+        obs_f32[0] = -0.25;
+        obs_f32[1] = -0.5;
+        obs_f32[260] = -1.0;
+        let mut out_f32 = vec![0u8; fgf::ops::bits::bytes_for(n)];
+        let mut oracle_f32 = vec![0u8; fgf::ops::bits::bytes_for(n)];
+        let rep_f32 = dec
+            .decode_bits_into(&obs_f32, &mut out_f32, &mut ws_f32)
+            .unwrap();
+        let rep_oracle_f32 =
+            decode_bits_ple_oracle(&g, false, 2, &obs_f32, &mut oracle_f32, Limits::unbounded())
+                .unwrap();
+        assert_eq!(out_f32, oracle_f32);
+        assert_eq!(rep_f32.score, rep_oracle_f32.score);
+    }
+
+    #[test]
+    fn certifies_ml_osd_prefix_and_fallback_branches() {
+        // Construct a (10, 4) systematic code with min_distance = 4 and varied magnitudes
+        // to exercise fast_accept, e == 0 reject, hits_needed == 0 reject, hits == e,
+        // hits < e upper-bound reject, and the rare exact fallback for both int and f32.
+        let mut g = BitMatrix::zeros(4, 10).unwrap();
+        let p = [
+            [1, 1, 1, 0, 0, 0],
+            [1, 0, 0, 1, 1, 0],
+            [0, 1, 0, 1, 0, 1],
+            [0, 0, 1, 0, 1, 1],
+        ];
+        for (r, row) in p.iter().enumerate() {
+            g.set(r, r, true);
+            for (c, &bit) in row.iter().enumerate() {
+                if bit == 1 {
+                    g.set(r, 4 + c, true);
+                }
+            }
+        }
+        let d4 = NonZeroUsize::new(4).unwrap();
+        let dec = Decoder::from_generator(
+            g.clone(),
+            Config::new(2).with_limits(Limits::unbounded().with_min_distance(d4)),
+        )
+        .unwrap();
+
+        let int_cases: [[i8; 10]; 5] = [
+            // e == 0 fast reject (actually e==0 certifies since score=0 <= prefix[4])
+            [10, 10, 10, 10, 10, 10, 10, 10, 10, 10],
+            // hits == e exact reject / accept
+            [10, 10, 10, 10, -2, -3, 1, 1, 20, 20],
+            // hits_needed == 0 reject (discrepancy is high reliability, bottom needed all clean)
+            [-5, 20, 20, 20, 20, 20, 1, 2, 3, 4],
+            // hits < e (1 discrepancy inside bottom 4, 1 outside) with best <= upper bound -> fallback!
+            [-5, 20, 20, 20, 20, 20, -4, 4, 5, 6],
+            // bottom_d_has_known (many infinities)
+            [
+                <i8 as Llr>::INFINITY,
+                <i8 as Llr>::INFINITY,
+                <i8 as Llr>::INFINITY,
+                <i8 as Llr>::INFINITY,
+                <i8 as Llr>::INFINITY,
+                <i8 as Llr>::INFINITY,
+                <i8 as Llr>::INFINITY,
+                -1,
+                2,
+                3,
+            ],
+        ];
+        let mut ws_i8 = dec.workspace::<i8>().unwrap();
+        let mut out_bits = [0u8; 2];
+        let mut oracle_bits = [0u8; 2];
+        for obs in &int_cases {
+            let rp = dec
+                .decode_bits_into(obs, &mut out_bits, &mut ws_i8)
+                .unwrap();
+            let ro = decode_bits_ple_oracle(
+                &g,
+                false,
+                2,
+                obs,
+                &mut oracle_bits,
+                Limits::unbounded().with_min_distance(d4),
+            )
+            .unwrap();
+            assert_eq!(out_bits, oracle_bits);
+            assert_eq!(rp, ro);
+        }
+
+        // f32 counterparts including exact sub-ULP near-tie and fallback.
+        let mut ws_f32 = dec.workspace::<f32>().unwrap();
+        let tiny = 2.0f32.powi(-54);
+        let f32_cases: [[f32; 10]; 5] = [
+            [-5.0, 20.0, 20.0, 20.0, 20.0, 20.0, -4.0, 4.0, 5.0, 6.0],
+            [-5.0, 20.0, 20.0, 20.0, 20.0, 20.0, 1.0, 2.0, 3.0, 4.0],
+            [10.0, 10.0, 10.0, 10.0, -2.0, -3.0, 1.0, 1.0, 20.0, 20.0],
+            [-2.0, 1.0, 1.0, 1.0, tiny, tiny, 1.0, 1.0, 1.0, 1.0],
+            [
+                f32::INFINITY,
+                f32::INFINITY,
+                f32::INFINITY,
+                f32::INFINITY,
+                f32::INFINITY,
+                f32::INFINITY,
+                f32::INFINITY,
+                -1.0,
+                2.0,
+                3.0,
+            ],
+        ];
+        for obs in &f32_cases {
+            let rp = dec
+                .decode_bits_into(obs, &mut out_bits, &mut ws_f32)
+                .unwrap();
+            let ro = decode_bits_ple_oracle(
+                &g,
+                false,
+                2,
+                obs,
+                &mut oracle_bits,
+                Limits::unbounded().with_min_distance(d4),
+            )
+            .unwrap();
+            assert_eq!(out_bits, oracle_bits);
+            assert_eq!(rp, ro);
+        }
     }
 
     #[test]

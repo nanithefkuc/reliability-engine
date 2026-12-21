@@ -3,7 +3,7 @@
 
 use crate::alloc_util::try_vec_filled;
 use crate::error::Error;
-use crate::metric::{BinaryObsCache, DyadicSum, InternalCost, LlrKind};
+use crate::metric::{BinaryObsCache, DyadicSum, InternalCost, LlrKind, f64_sum_slack};
 use crate::osd::config::Config;
 use crate::osd::mrb::sort_order_idx;
 use crate::osd::workspace::{Report, StackFrame, Workspace};
@@ -61,6 +61,248 @@ fn score_d_full<L: Llr>(ws: &Workspace<L>, d: &[u64]) -> InternalCost {
     }
 }
 
+#[inline]
+fn next_stamp(discrep_stamp: &mut [u64], stamp_counter: &mut u64) -> u64 {
+    if *stamp_counter == u64::MAX {
+        discrep_stamp.fill(0);
+        *stamp_counter = 1;
+    } else {
+        *stamp_counter += 1;
+    }
+    *stamp_counter
+}
+
+#[inline]
+fn dyadic_reject_thresh(best: &DyadicSum, slack: f64) -> f64 {
+    let best_f64 = best.to_f64();
+    if best_f64 == 0.0 {
+        0.0
+    } else {
+        best_f64 * (1.0 + slack)
+    }
+}
+
+#[inline]
+fn leaf_dyadic_from_cur_flips<L: Llr>(ws: &Workspace<L>) -> DyadicSum {
+    let mut sum = DyadicSum::ZERO;
+    for &mrb_idx in &ws.cur_flips {
+        sum.add_f32(ws.mag_f32[ws.mrb_cols[mrb_idx]]);
+    }
+    sum
+}
+
+struct OrderPrefixState<'a> {
+    order_idx: &'a [usize],
+    known: &'a [bool],
+    ready: &'a mut bool,
+    bottom_d_has_known: &'a mut bool,
+    bottom_d_stamped: &'a mut bool,
+    bottom_d_stamp: &'a mut u64,
+    rev_rank: &'a mut [usize],
+    discrep_stamp: &'a mut [u64],
+    stamp: &'a mut u64,
+    mrb_cols: &'a [usize],
+    lrp_cols: &'a [usize],
+    best_flips: &'a [usize],
+    d_best: &'a [u64],
+}
+
+fn stamp_bottom_d(state: &mut OrderPrefixState<'_>, min_distance: usize) -> u64 {
+    if !*state.bottom_d_stamped {
+        let b_stamp = next_stamp(state.discrep_stamp, state.stamp);
+        *state.bottom_d_stamp = b_stamp;
+        for (rank, &coord) in state.order_idx.iter().rev().take(min_distance).enumerate() {
+            state.discrep_stamp[coord] = b_stamp;
+            state.rev_rank[coord] = rank;
+        }
+        *state.bottom_d_stamped = true;
+    }
+    *state.bottom_d_stamp
+}
+
+fn stamp_discrepancies(state: &mut OrderPrefixState<'_>) -> u64 {
+    *state.bottom_d_stamped = false;
+    let stamp = next_stamp(state.discrep_stamp, state.stamp);
+    for &mrb_idx in state.best_flips {
+        state.discrep_stamp[state.mrb_cols[mrb_idx]] = stamp;
+    }
+    for (word_idx, &word) in state.d_best.iter().enumerate() {
+        let mut w = word;
+        let base = word_idx * 64;
+        while w != 0 {
+            let tz = w.trailing_zeros() as usize;
+            state.discrep_stamp[state.lrp_cols[base + tz]] = stamp;
+            w &= w - 1;
+        }
+    }
+    stamp
+}
+
+fn certifies_ml_osd_int(
+    state: &mut OrderPrefixState<'_>,
+    mag_int: &[u64],
+    order_prefix_int: &mut [u64],
+    best_score: u64,
+    e: usize,
+    min_distance: usize,
+) -> bool {
+    let needed = min_distance - e;
+    if !*state.ready {
+        *state.ready = true;
+        *state.bottom_d_has_known = false;
+        order_prefix_int[0] = 0;
+        for (idx, &coord) in state.order_idx.iter().rev().take(min_distance).enumerate() {
+            if state.known[coord] {
+                *state.bottom_d_has_known = true;
+                break;
+            }
+            order_prefix_int[idx + 1] = order_prefix_int[idx] + mag_int[coord];
+        }
+    }
+    if *state.bottom_d_has_known || best_score <= order_prefix_int[needed] {
+        return true;
+    }
+
+    let b_stamp = stamp_bottom_d(state, min_distance);
+    let mut hits = 0usize;
+    let mut hits_needed = 0usize;
+    let mut hit_sum = 0u64;
+    for &mrb_idx in state.best_flips {
+        let coord = state.mrb_cols[mrb_idx];
+        if state.discrep_stamp[coord] == b_stamp {
+            hits += 1;
+            hits_needed += usize::from(state.rev_rank[coord] < needed);
+            hit_sum += mag_int[coord];
+        }
+    }
+    for (word_idx, &word) in state.d_best.iter().enumerate() {
+        let mut w = word;
+        let base = word_idx * 64;
+        while w != 0 {
+            let tz = w.trailing_zeros() as usize;
+            let coord = state.lrp_cols[base + tz];
+            if state.discrep_stamp[coord] == b_stamp {
+                hits += 1;
+                hits_needed += usize::from(state.rev_rank[coord] < needed);
+                hit_sum += mag_int[coord];
+            }
+            w &= w - 1;
+        }
+    }
+    if hits_needed == 0 {
+        return false;
+    }
+    let exact_or_upper = order_prefix_int[min_distance] - hit_sum;
+    if hits == e {
+        return best_score <= exact_or_upper;
+    }
+    if best_score > exact_or_upper {
+        return false;
+    }
+
+    let stamp = stamp_discrepancies(state);
+    let mut taken = 0usize;
+    let mut lb = 0u64;
+    for &coord in state.order_idx.iter().rev() {
+        if state.discrep_stamp[coord] != stamp {
+            if state.known[coord] {
+                return true;
+            }
+            lb += mag_int[coord];
+            taken += 1;
+            if taken == needed {
+                break;
+            }
+        }
+    }
+    taken >= needed && best_score <= lb
+}
+
+fn certifies_ml_osd_f32(
+    state: &mut OrderPrefixState<'_>,
+    mag_f32: &[f32],
+    order_prefix_dyadic: &mut [DyadicSum],
+    best_score: DyadicSum,
+    e: usize,
+    min_distance: usize,
+) -> bool {
+    let needed = min_distance - e;
+    if !*state.ready {
+        *state.ready = true;
+        *state.bottom_d_has_known = false;
+        order_prefix_dyadic[0] = DyadicSum::ZERO;
+        for (idx, &coord) in state.order_idx.iter().rev().take(min_distance).enumerate() {
+            if state.known[coord] {
+                *state.bottom_d_has_known = true;
+                break;
+            }
+            let mut next = order_prefix_dyadic[idx];
+            next.add_f32(mag_f32[coord]);
+            order_prefix_dyadic[idx + 1] = next;
+        }
+    }
+    if *state.bottom_d_has_known
+        || best_score.cmp_exact(&order_prefix_dyadic[needed]) != Ordering::Greater
+    {
+        return true;
+    }
+
+    let b_stamp = stamp_bottom_d(state, min_distance);
+    let mut hits = 0usize;
+    let mut hits_needed = 0usize;
+    let mut hit_sum = DyadicSum::ZERO;
+    for &mrb_idx in state.best_flips {
+        let coord = state.mrb_cols[mrb_idx];
+        if state.discrep_stamp[coord] == b_stamp {
+            hits += 1;
+            hits_needed += usize::from(state.rev_rank[coord] < needed);
+            hit_sum.add_f32(mag_f32[coord]);
+        }
+    }
+    for (word_idx, &word) in state.d_best.iter().enumerate() {
+        let mut w = word;
+        let base = word_idx * 64;
+        while w != 0 {
+            let tz = w.trailing_zeros() as usize;
+            let coord = state.lrp_cols[base + tz];
+            if state.discrep_stamp[coord] == b_stamp {
+                hits += 1;
+                hits_needed += usize::from(state.rev_rank[coord] < needed);
+                hit_sum.add_f32(mag_f32[coord]);
+            }
+            w &= w - 1;
+        }
+    }
+    if hits_needed == 0 {
+        return false;
+    }
+    let exact_or_upper = order_prefix_dyadic[min_distance].sub_exact(&hit_sum);
+    let cmp = best_score.cmp_exact(&exact_or_upper);
+    if hits == e {
+        return cmp != Ordering::Greater;
+    }
+    if cmp == Ordering::Greater {
+        return false;
+    }
+
+    let stamp = stamp_discrepancies(state);
+    let mut taken = 0usize;
+    let mut lb = DyadicSum::ZERO;
+    for &coord in state.order_idx.iter().rev() {
+        if state.discrep_stamp[coord] != stamp {
+            if state.known[coord] {
+                return true;
+            }
+            lb.add_f32(mag_f32[coord]);
+            taken += 1;
+            if taken == needed {
+                break;
+            }
+        }
+    }
+    taken >= needed && best_score.cmp_exact(&lb) != Ordering::Greater
+}
+
 fn certifies_ml_osd<L: Llr>(
     ws: &mut Workspace<L>,
     best_score: InternalCost,
@@ -71,72 +313,38 @@ fn certifies_ml_osd<L: Llr>(
     if e >= min_distance {
         return false;
     }
-    let needed = min_distance - e;
-
-    if ws.stamp == u64::MAX {
-        ws.discrep_stamp.fill(0);
-        ws.stamp = 1;
-    } else {
-        ws.stamp += 1;
-    }
-    let stamp = ws.stamp;
-
-    for &mrb_idx in &ws.best_flips {
-        ws.discrep_stamp[ws.mrb_cols[mrb_idx]] = stamp;
-    }
-    for (word_idx, &word) in ws.d_best.iter().enumerate() {
-        let mut w = word;
-        let base = word_idx * 64;
-        while w != 0 {
-            let tz = w.trailing_zeros() as usize;
-            ws.discrep_stamp[ws.lrp_cols[base + tz]] = stamp;
-            w &= w - 1;
-        }
-    }
-
-    let mut taken = 0usize;
-    if ws.kind.is_integer() {
-        let mut lb = 0u64;
-        for &coord in ws.order_idx.iter().rev() {
-            if ws.discrep_stamp[coord] != stamp {
-                if ws.known[coord] {
-                    return true;
-                }
-                lb += ws.mag_int[coord];
-                taken += 1;
-                if taken == needed {
-                    break;
-                }
-            }
-        }
-        if taken < needed {
-            return false;
-        }
-        match best_score {
-            InternalCost::Int(s) => s <= lb,
-            InternalCost::Dyadic(_) => unreachable!("integer LLR uses Int cost"),
-        }
-    } else {
-        let mut lb = DyadicSum::ZERO;
-        for &coord in ws.order_idx.iter().rev() {
-            if ws.discrep_stamp[coord] != stamp {
-                if ws.known[coord] {
-                    return true;
-                }
-                lb.add_f32(ws.mag_f32[coord]);
-                taken += 1;
-                if taken == needed {
-                    break;
-                }
-            }
-        }
-        if taken < needed {
-            return false;
-        }
-        match best_score {
-            InternalCost::Dyadic(s) => s.cmp_exact(&lb) != Ordering::Greater,
-            InternalCost::Int(_) => unreachable!("float LLR uses Dyadic cost"),
-        }
+    let mut state = OrderPrefixState {
+        order_idx: &ws.order_idx,
+        known: &ws.known,
+        ready: &mut ws.order_prefix_ready,
+        bottom_d_has_known: &mut ws.bottom_d_has_known,
+        bottom_d_stamped: &mut ws.bottom_d_stamped,
+        bottom_d_stamp: &mut ws.bottom_d_stamp,
+        rev_rank: &mut ws.rev_rank,
+        discrep_stamp: &mut ws.discrep_stamp,
+        stamp: &mut ws.stamp,
+        mrb_cols: &ws.mrb_cols,
+        lrp_cols: &ws.lrp_cols,
+        best_flips: &ws.best_flips,
+        d_best: &ws.d_best,
+    };
+    match best_score {
+        InternalCost::Int(s) => certifies_ml_osd_int(
+            &mut state,
+            &ws.mag_int,
+            &mut ws.order_prefix_int,
+            s,
+            e,
+            min_distance,
+        ),
+        InternalCost::Dyadic(s) => certifies_ml_osd_f32(
+            &mut state,
+            &ws.mag_f32,
+            &mut ws.order_prefix_dyadic,
+            s,
+            e,
+            min_distance,
+        ),
     }
 }
 
@@ -160,57 +368,48 @@ fn reconstruct_cand_bits<L: Llr>(ws: &mut Workspace<L>) {
 
 fn build_byte_lut<T: Copy + Add<Output = T>>(
     h: usize,
-    parity_words: usize,
     lrp_mag: &[u64],
     lut: &mut [T],
     zero: T,
     cast: impl Fn(u64) -> T,
 ) {
-    let total_bytes = parity_words * 8;
-    for byte_idx in 0..total_bytes {
+    let live_bytes = h.div_ceil(8);
+    for byte_idx in 0..live_bytes {
         let table = &mut lut[byte_idx * 256..(byte_idx + 1) * 256];
         let bit_base = byte_idx * 8;
-        if bit_base >= h {
-            table.fill(zero);
-        } else {
-            table[0] = zero;
-            for b in 0..8 {
-                let m = if bit_base + b < h {
-                    cast(lrp_mag[bit_base + b])
-                } else {
-                    zero
-                };
-                let stride = 1usize << b;
-                for prev in 0..stride {
-                    table[stride + prev] = table[prev] + m;
-                }
+        table[0] = zero;
+        for b in 0..8 {
+            let m = if bit_base + b < h {
+                cast(lrp_mag[bit_base + b])
+            } else {
+                zero
+            };
+            let stride = 1usize << b;
+            for prev in 0..stride {
+                table[stride + prev] = table[prev] + m;
             }
         }
     }
 }
 
-fn build_nibble_lut(h: usize, parity_words: usize, lrp_mag: &[u64], lut: &mut [u32]) {
-    let total_nibbles = parity_words * 16;
-    for nib_idx in 0..total_nibbles {
+fn build_nibble_lut(h: usize, lrp_mag: &[u64], lut: &mut [u32]) {
+    let live_nibbles = h.div_ceil(4);
+    for nib_idx in 0..live_nibbles {
         let table = &mut lut[nib_idx * 16..(nib_idx + 1) * 16];
         let bit_base = nib_idx * 4;
-        if bit_base >= h {
-            table.fill(0);
-        } else {
-            table[0] = 0;
-            for b in 0..4 {
-                let m = if bit_base + b < h {
-                    #[allow(clippy::cast_possible_truncation)]
-                    {
-                        lrp_mag[bit_base + b] as u32
-                    }
-                } else {
-                    0
-                };
-                let stride = 1usize << b;
-                for prev in 0..stride {
-                    table[stride + prev] = table[prev] + m;
+        table[0] = 0;
+        for b in 0..4 {
+            let m = if bit_base + b < h {
+                #[allow(clippy::cast_possible_truncation)]
+                {
+                    lrp_mag[bit_base + b] as u32
                 }
+            } else {
+                0
+            };
+            let stride = 1usize << b;
+            for prev in 0..stride {
+                table[stride + prev] = table[prev] + m;
             }
         }
     }
@@ -286,36 +485,189 @@ fn score_nibble_lut(
     if cand < best_score { Some(cand) } else { None }
 }
 
+fn build_byte_lut_f64(h: usize, lrp_mag: &[f32], lut: &mut [f64]) {
+    let live_bytes = h.div_ceil(8);
+    for byte_idx in 0..live_bytes {
+        let table = &mut lut[byte_idx * 256..(byte_idx + 1) * 256];
+        let bit_base = byte_idx * 8;
+        table[0] = 0.0;
+        for b in 0..8 {
+            let m = if bit_base + b < h {
+                f64::from(lrp_mag[bit_base + b])
+            } else {
+                0.0
+            };
+            let stride = 1usize << b;
+            for prev in 0..stride {
+                table[stride + prev] = table[prev] + m;
+            }
+        }
+    }
+}
+
+fn build_nibble_lut_f64(h: usize, lrp_mag: &[f32], lut: &mut [f64]) {
+    let live_nibbles = h.div_ceil(4);
+    for nib_idx in 0..live_nibbles {
+        let table = &mut lut[nib_idx * 16..(nib_idx + 1) * 16];
+        let bit_base = nib_idx * 4;
+        table[0] = 0.0;
+        for b in 0..4 {
+            let m = if bit_base + b < h {
+                f64::from(lrp_mag[bit_base + b])
+            } else {
+                0.0
+            };
+            let stride = 1usize << b;
+            for prev in 0..stride {
+                table[stride + prev] = table[prev] + m;
+            }
+        }
+    }
+}
+
+#[inline]
+fn passes_scan_f64(
+    d_cur: &[u64],
+    lrp_mag_f32: &[f32],
+    leaf_cost_f64: f64,
+    reject_thresh: f64,
+    pruned: bool,
+) -> bool {
+    let mut cand = leaf_cost_f64;
+    for (word_idx, &word) in d_cur.iter().enumerate() {
+        let mut w = word;
+        let base = word_idx * 64;
+        while w != 0 {
+            let tz = w.trailing_zeros() as usize;
+            cand += f64::from(lrp_mag_f32[base + tz]);
+            if pruned && cand > reject_thresh {
+                return false;
+            }
+            w &= w - 1;
+        }
+    }
+    cand <= reject_thresh
+}
+
+#[inline]
+fn passes_byte_lut_f64(
+    d_cur: &[u64],
+    lut: &[f64],
+    leaf_cost_f64: f64,
+    reject_thresh: f64,
+    pruned: bool,
+) -> bool {
+    let mut cand = leaf_cost_f64;
+    for (w_idx, &word) in d_cur.iter().enumerate() {
+        if word == 0 {
+            continue;
+        }
+        let base = w_idx * (8 * 256);
+        cand += lut[base + (word & 0xff) as usize]
+            + lut[base + 256 + ((word >> 8) & 0xff) as usize]
+            + lut[base + 512 + ((word >> 16) & 0xff) as usize]
+            + lut[base + 768 + ((word >> 24) & 0xff) as usize]
+            + lut[base + 1024 + ((word >> 32) & 0xff) as usize]
+            + lut[base + 1280 + ((word >> 40) & 0xff) as usize]
+            + lut[base + 1536 + ((word >> 48) & 0xff) as usize]
+            + lut[base + 1792 + ((word >> 56) & 0xff) as usize];
+        if pruned && cand > reject_thresh {
+            return false;
+        }
+    }
+    cand <= reject_thresh
+}
+
+#[inline]
+fn passes_nibble_lut_f64(
+    d_cur: &[u64],
+    lut: &[f64],
+    leaf_cost_f64: f64,
+    reject_thresh: f64,
+    pruned: bool,
+) -> bool {
+    let mut cand = leaf_cost_f64;
+    for (w_idx, &word) in d_cur.iter().enumerate() {
+        if word == 0 {
+            continue;
+        }
+        let mut w = word;
+        let mut base = w_idx * (16 * 16);
+        for _ in 0..4 {
+            let chunk = w & 0xffff;
+            if chunk != 0 {
+                let n0 = (chunk & 0xf) as usize;
+                let n1 = ((chunk >> 4) & 0xf) as usize;
+                let n2 = ((chunk >> 8) & 0xf) as usize;
+                let n3 = ((chunk >> 12) & 0xf) as usize;
+                cand += lut[base + n0]
+                    + lut[base + 16 + n1]
+                    + lut[base + 32 + n2]
+                    + lut[base + 48 + n3];
+                if pruned && cand > reject_thresh {
+                    return false;
+                }
+            }
+            w >>= 16;
+            base += 64;
+        }
+    }
+    cand <= reject_thresh
+}
+
 #[inline]
 fn evaluate_leaf_improvement<L: Llr>(
     ws: &Workspace<L>,
     h: usize,
-    leaf_cost: InternalCost,
+    leaf_int: u64,
+    leaf_f64: f64,
     best_score: InternalCost,
     pruned: bool,
 ) -> Option<InternalCost> {
     if ws.kind.is_integer() {
-        let leaf_u64 = match leaf_cost {
-            InternalCost::Int(v) => v,
-            InternalCost::Dyadic(_) => unreachable!(),
-        };
         let best_u64 = match best_score {
             InternalCost::Int(v) => v,
             InternalCost::Dyadic(_) => unreachable!(),
         };
         let improved = if h > 256 {
-            score_nibble_lut(&ws.d_cur, &ws.lut_u32, leaf_u64, best_u64, pruned)
+            score_nibble_lut(&ws.d_cur, &ws.lut_u32, leaf_int, best_u64, pruned)
         } else if matches!(ws.kind, LlrKind::I8) {
-            score_byte_lut(&ws.d_cur, &ws.lut_u16, leaf_u64, best_u64, pruned)
+            score_byte_lut(&ws.d_cur, &ws.lut_u16, leaf_int, best_u64, pruned)
         } else {
-            score_byte_lut(&ws.d_cur, &ws.lut_u32, leaf_u64, best_u64, pruned)
+            score_byte_lut(&ws.d_cur, &ws.lut_u32, leaf_int, best_u64, pruned)
         };
         improved.map(InternalCost::Int)
     } else {
-        let mut cand = match leaf_cost {
-            InternalCost::Dyadic(s) => s,
-            InternalCost::Int(_) => unreachable!(),
+        let may_improve = if !ws.use_lut_f64 {
+            passes_scan_f64(
+                &ws.d_cur,
+                &ws.lrp_mag_f32,
+                leaf_f64,
+                ws.best_reject_thresh,
+                pruned,
+            )
+        } else if h > 256 {
+            passes_nibble_lut_f64(
+                &ws.d_cur,
+                &ws.lut_f64,
+                leaf_f64,
+                ws.best_reject_thresh,
+                pruned,
+            )
+        } else {
+            passes_byte_lut_f64(
+                &ws.d_cur,
+                &ws.lut_f64,
+                leaf_f64,
+                ws.best_reject_thresh,
+                pruned,
+            )
         };
+        if !may_improve {
+            return None;
+        }
+
+        let mut cand = leaf_dyadic_from_cur_flips(ws);
         let best_d = match best_score {
             InternalCost::Dyadic(s) => s,
             InternalCost::Int(_) => unreachable!(),
@@ -341,38 +693,31 @@ fn evaluate_leaf_improvement<L: Llr>(
 }
 
 #[inline]
-fn add_mrb_cost<L: Llr>(cost: InternalCost, ws: &Workspace<L>, j: usize) -> InternalCost {
-    match cost {
-        InternalCost::Int(v) => InternalCost::Int(v + ws.a_int[j]),
-        InternalCost::Dyadic(mut s) => {
-            s.add_f32(ws.a_f32[j]);
-            InternalCost::Dyadic(s)
-        }
-    }
-}
-
-#[inline]
 fn lower_bound_ge_best<L: Llr>(
-    cur_cost: InternalCost,
+    cur_int: u64,
+    cur_f64: f64,
     ws: &Workspace<L>,
     next_j: usize,
     rem: usize,
     best_score: InternalCost,
 ) -> bool {
-    match (cur_cost, best_score) {
-        (InternalCost::Int(mut lb), InternalCost::Int(best)) => {
-            for &m in &ws.a_int[next_j..next_j + rem] {
-                lb += m;
-            }
-            lb >= best
+    match best_score {
+        InternalCost::Int(best) => {
+            cur_int + (ws.prefix_lb_int[next_j + rem] - ws.prefix_lb_int[next_j]) >= best
         }
-        (InternalCost::Dyadic(mut lb), InternalCost::Dyadic(best)) => {
-            for &m in &ws.a_f32[next_j..next_j + rem] {
-                lb.add_f32(m);
+        InternalCost::Dyadic(best) => {
+            let pb = ws.prefix_lb_f64[next_j + rem];
+            let pa = ws.prefix_lb_f64[next_j];
+            let diff = cur_f64 + (pb - pa);
+            let err = 3.0 * ws.f64_slack * (cur_f64 + pb);
+            if diff - err > ws.best_reject_thresh {
+                return true;
             }
+            let mut lb = leaf_dyadic_from_cur_flips(ws);
+            let tail = ws.prefix_lb_dyadic[next_j + rem].sub_exact(&ws.prefix_lb_dyadic[next_j]);
+            lb.add_assign(&tail);
             lb.cmp_exact(&best) != Ordering::Less
         }
-        _ => unreachable!(),
     }
 }
 
@@ -380,7 +725,13 @@ fn lower_bound_ge_best<L: Llr>(
 fn prefix_lb_ge_best<L: Llr>(ws: &Workspace<L>, w: usize, best_score: InternalCost) -> bool {
     match best_score {
         InternalCost::Int(best) => ws.prefix_lb_int[w] >= best,
-        InternalCost::Dyadic(best) => ws.prefix_lb_dyadic[w].cmp_exact(&best) != Ordering::Less,
+        InternalCost::Dyadic(best) => {
+            if ws.prefix_lb_f64[w] > ws.best_reject_thresh {
+                true
+            } else {
+                ws.prefix_lb_dyadic[w].cmp_exact(&best) != Ordering::Less
+            }
+        }
     }
 }
 
@@ -428,6 +779,10 @@ pub(crate) fn search_active<L: Llr>(
         }
     }
 
+    ws.order_prefix_ready = false;
+    ws.bottom_d_has_known = false;
+    ws.bottom_d_stamped = false;
+
     check_trial_budget(0, config.limits.max_trials)?;
     let mut attempted = 1usize;
     let mut supported = 1usize;
@@ -464,7 +819,7 @@ pub(crate) fn search_active<L: Llr>(
         });
     }
 
-    // Entering w >= 1: build ascending finite MRB costs, prefix lower bounds, and fresh integer LUT.
+    // Entering w >= 1: build ascending finite MRB costs, prefix lower bounds, and fresh LUT.
     if is_int {
         ws.prefix_lb_int[0] = 0;
         for j in 0..f {
@@ -473,36 +828,40 @@ pub(crate) fn search_active<L: Llr>(
             ws.prefix_lb_int[j + 1] = ws.prefix_lb_int[j] + val;
         }
         if h > 256 {
-            build_nibble_lut(h, parity_words, &ws.lrp_mag_int, &mut ws.lut_u32);
+            build_nibble_lut(h, &ws.lrp_mag_int, &mut ws.lut_u32);
         } else if matches!(ws.kind, LlrKind::I8) {
             #[allow(clippy::cast_possible_truncation)]
-            build_byte_lut(
-                h,
-                parity_words,
-                &ws.lrp_mag_int,
-                &mut ws.lut_u16,
-                0u16,
-                |v| v as u16,
-            );
+            build_byte_lut(h, &ws.lrp_mag_int, &mut ws.lut_u16, 0u16, |v| v as u16);
         } else {
             #[allow(clippy::cast_possible_truncation)]
-            build_byte_lut(
-                h,
-                parity_words,
-                &ws.lrp_mag_int,
-                &mut ws.lut_u32,
-                0u32,
-                |v| v as u32,
-            );
+            build_byte_lut(h, &ws.lrp_mag_int, &mut ws.lut_u32, 0u32, |v| v as u32);
         }
     } else {
+        ws.prefix_lb_f64[0] = 0.0;
         ws.prefix_lb_dyadic[0] = DyadicSum::ZERO;
         for j in 0..f {
             let val = ws.mag_f32[ws.mrb_cols[k - 1 - j]];
             ws.a_f32[j] = val;
+            ws.prefix_lb_f64[j + 1] = ws.prefix_lb_f64[j] + f64::from(val);
             let mut next_lb = ws.prefix_lb_dyadic[j];
             next_lb.add_f32(val);
             ws.prefix_lb_dyadic[j + 1] = next_lb;
+        }
+        // Skip constructing the `f64` LUT when the leaf budget is small;
+        // direct `f64` bit-scan pre-filtering avoids table setup overhead.
+        ws.use_lut_f64 = (max_w >= 2 && f >= 12) || f >= 32;
+        let filter_roundings = if !ws.use_lut_f64 {
+            h + max_w
+        } else if h > 256 {
+            build_nibble_lut_f64(h, &ws.lrp_mag_f32, &mut ws.lut_f64);
+            3 + 16 * parity_words + max_w
+        } else {
+            build_byte_lut_f64(h, &ws.lrp_mag_f32, &mut ws.lut_f64);
+            7 + 8 * parity_words + max_w
+        };
+        ws.f64_slack = f64_sum_slack(filter_roundings.max(f + max_w + 4));
+        if let InternalCost::Dyadic(ref best_d) = best_score {
+            ws.best_reject_thresh = dyadic_reject_thresh(best_d, ws.f64_slack);
         }
     }
 
@@ -516,7 +875,8 @@ pub(crate) fn search_active<L: Llr>(
         ws.d_cur.copy_from_slice(&ws.d0);
         ws.cur_flips.clear();
         ws.dfs_stack.clear();
-        let mut cur_mrb_cost = InternalCost::zero(is_int);
+        let mut cur_mrb_int = 0u64;
+        let mut cur_mrb_f64 = 0.0f64;
         let mut next_j = 0usize;
 
         loop {
@@ -524,7 +884,8 @@ pub(crate) fn search_active<L: Llr>(
             let rem = w - depth;
 
             if rem > f - next_j
-                || (pruned && lower_bound_ge_best(cur_mrb_cost, ws, next_j, rem, best_score))
+                || (pruned
+                    && lower_bound_ge_best(cur_mrb_int, cur_mrb_f64, ws, next_j, rem, best_score))
             {
                 let Some(frame) = ws.dfs_stack.pop() else {
                     break;
@@ -534,7 +895,8 @@ pub(crate) fn search_active<L: Llr>(
                     &mut ws.d_cur,
                     &ws.p_rows[pop_mrb_idx * parity_words..(pop_mrb_idx + 1) * parity_words],
                 );
-                cur_mrb_cost = frame.saved_cost;
+                cur_mrb_int = frame.saved_int;
+                cur_mrb_f64 = frame.saved_f64;
                 ws.cur_flips.pop();
                 next_j = frame.next_j;
                 continue;
@@ -551,13 +913,20 @@ pub(crate) fn search_active<L: Llr>(
                     &mut ws.d_cur,
                     &ws.p_rows[mrb_idx * parity_words..(mrb_idx + 1) * parity_words],
                 );
-                let leaf_cost = add_mrb_cost(cur_mrb_cost, ws, j);
+                let (leaf_int, leaf_f64) = if is_int {
+                    (cur_mrb_int + ws.a_int[j], 0.0)
+                } else {
+                    (0, cur_mrb_f64 + f64::from(ws.a_f32[j]))
+                };
                 ws.cur_flips.push(mrb_idx);
 
                 if let Some(cand_score) =
-                    evaluate_leaf_improvement(ws, h, leaf_cost, best_score, pruned)
+                    evaluate_leaf_improvement(ws, h, leaf_int, leaf_f64, best_score, pruned)
                 {
                     best_score = cand_score;
+                    if let InternalCost::Dyadic(ref best_d) = best_score {
+                        ws.best_reject_thresh = dyadic_reject_thresh(best_d, ws.f64_slack);
+                    }
                     ws.d_best.copy_from_slice(&ws.d_cur);
                     ws.best_flips.clear();
                     ws.best_flips.extend_from_slice(&ws.cur_flips);
@@ -581,13 +950,18 @@ pub(crate) fn search_active<L: Llr>(
                 ws.dfs_stack.push(StackFrame {
                     next_j: j + 1,
                     chosen_j: j,
-                    saved_cost: cur_mrb_cost,
+                    saved_int: cur_mrb_int,
+                    saved_f64: cur_mrb_f64,
                 });
                 xor_row_slice(
                     &mut ws.d_cur,
                     &ws.p_rows[mrb_idx * parity_words..(mrb_idx + 1) * parity_words],
                 );
-                cur_mrb_cost = add_mrb_cost(cur_mrb_cost, ws, j);
+                if is_int {
+                    cur_mrb_int += ws.a_int[j];
+                } else {
+                    cur_mrb_f64 += f64::from(ws.a_f32[j]);
+                }
                 ws.cur_flips.push(mrb_idx);
                 next_j = j + 1;
             }
@@ -1048,4 +1422,234 @@ pub(crate) fn decode_bits_ple_oracle<L: Llr>(
         termination,
         certified_ml,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn certifies_ml_osd_all_branches_int_and_f32() {
+        // Synthetic n = 8, k = 3, h = 5 workspace with controlled order_idx, best_flips, and d_best.
+        let mut ws_i8 = Workspace::<i8>::new(8, 3, 2, true).unwrap();
+        ws_i8.mrb_cols.copy_from_slice(&[0, 1, 2]);
+        ws_i8.lrp_cols.copy_from_slice(&[3, 4, 5, 6, 7]);
+        ws_i8.known.fill(false);
+        // Descending reliability: coords 0,1,2,3,4,5,6,7 => ascending: 7,6,5,4,3,2,1,0.
+        ws_i8.order_idx.copy_from_slice(&[0, 1, 2, 3, 4, 5, 6, 7]);
+        ws_i8.mag_int.copy_from_slice(&[10, 9, 8, 7, 5, 4, 3, 2]);
+
+        // min_distance = 4 => bottom 4 are {7(2), 6(3), 5(4), 4(5)}, prefix = [0,2,5,9,14].
+        // 1) hits_needed == 0 (e=2, needed=2; discrep at {5(rank 2), 4(rank 3)}).
+        ws_i8.best_flips.clear();
+        ws_i8.d_best[0] = (1u64 << 1) | (1u64 << 2); // lrp[1]=4, lrp[2]=5
+        ws_i8.order_prefix_ready = false;
+        ws_i8.bottom_d_stamped = false;
+        assert!(!certifies_ml_osd(&mut ws_i8, InternalCost::Int(6), 4));
+
+        // 2) hits == e (e=2, needed=2; discrep at {7(rank 0), 4(rank 3)}; exact lb = 3+4=7).
+        ws_i8.d_best[0] = (1u64 << 1) | (1u64 << 4); // lrp[1]=4, lrp[4]=7
+        assert!(certifies_ml_osd(&mut ws_i8, InternalCost::Int(7), 4));
+        assert!(!certifies_ml_osd(&mut ws_i8, InternalCost::Int(8), 4));
+
+        // 3) hits < e (e=2, needed=2; discrep at mrb[0]=0 (outside) and lrp[4]=7 (rank 0)).
+        // upper = 14 - 2 = 12; exact lb = 3+4 = 7.
+        ws_i8.best_flips.push(0); // coord 0 (outside bottom 4)
+        ws_i8.d_best[0] = 1u64 << 4; // coord 7 (rank 0)
+        assert!(!certifies_ml_osd(&mut ws_i8, InternalCost::Int(13), 4)); // upper-bound reject
+        assert!(certifies_ml_osd(&mut ws_i8, InternalCost::Int(7), 4)); // fallback accept
+        assert!(!certifies_ml_osd(&mut ws_i8, InternalCost::Int(8), 4)); // fallback reject
+
+        // 4) f32 mirror covering DyadicSum best_flips/d_best, upper-bound reject, fallback accept/reject.
+        let mut ws_f32 = Workspace::<f32>::new(8, 3, 2, true).unwrap();
+        ws_f32.mrb_cols.copy_from_slice(&[0, 1, 2]);
+        ws_f32.lrp_cols.copy_from_slice(&[3, 4, 5, 6, 7]);
+        ws_f32.known.fill(false);
+        ws_f32.order_idx.copy_from_slice(&[0, 1, 2, 3, 4, 5, 6, 7]);
+        ws_f32
+            .mag_f32
+            .copy_from_slice(&[10.0, 9.0, 8.0, 7.0, 5.0, 4.0, 3.0, 2.0]);
+        let dy = |v: f32| {
+            let mut s = DyadicSum::ZERO;
+            s.add_f32(v);
+            InternalCost::Dyadic(s)
+        };
+        ws_f32.order_prefix_ready = false;
+        ws_f32.bottom_d_stamped = false;
+        ws_f32.best_flips.clear();
+        ws_f32.d_best[0] = (1u64 << 1) | (1u64 << 2);
+        assert!(!certifies_ml_osd(&mut ws_f32, dy(6.0), 4));
+
+        ws_f32.best_flips.push(0); // coord 0 (outside bottom 4)
+        ws_f32.d_best[0] = 1u64 << 4; // coord 7 (rank 0)
+        assert!(!certifies_ml_osd(&mut ws_f32, dy(13.0), 4)); // upper-bound reject
+        assert!(certifies_ml_osd(&mut ws_f32, dy(7.0), 4)); // fallback accept
+        assert!(!certifies_ml_osd(&mut ws_f32, dy(8.0), 4)); // fallback reject
+
+        // 5) f32 hits == e with MRB flip inside bottom 4.
+        ws_f32.order_idx.copy_from_slice(&[3, 4, 5, 6, 0, 1, 2, 7]);
+        ws_f32
+            .mag_f32
+            .copy_from_slice(&[5.0, 4.0, 3.0, 10.0, 9.0, 8.0, 7.0, 2.0]);
+        ws_f32.order_prefix_ready = false;
+        ws_f32.bottom_d_stamped = false;
+        ws_f32.best_flips.clear();
+        ws_f32.best_flips.push(2); // coord 2 (mag 3.0, rank 1)
+        ws_f32.d_best[0] = 1u64 << 4; // coord 7 (mag 2.0, rank 0)
+        // exact lb = 4.0 + 5.0 = 9.0
+        assert!(certifies_ml_osd(&mut ws_f32, dy(9.0), 4));
+        assert!(!certifies_ml_osd(&mut ws_f32, dy(10.0), 4));
+
+        // 6) Fallback hits `known` coordinate at index >= min_distance (for both i8 and f32).
+        ws_i8.order_idx.copy_from_slice(&[0, 1, 2, 3, 4, 5, 6, 7]);
+        ws_i8.known.fill(false);
+        ws_i8.known[3] = true; // index 3 is rank 4 (just outside bottom 4)
+        ws_i8.order_prefix_ready = false;
+        ws_i8.bottom_d_stamped = false;
+        ws_i8.best_flips.clear();
+        ws_i8.d_best[0] = (1u64 << 2) | (1u64 << 3) | (1u64 << 4); // 5,6,7 (3 inside bottom 4)
+        // e = 3, needed = 1, bottom 4 = {7,6,5,4}, hit_sum = 9, exact lb = 5 (no known hit)
+        assert!(certifies_ml_osd(&mut ws_i8, InternalCost::Int(5), 4));
+
+        // 7) Fallback directly hitting known coordinate using known coord at rank 4 with 4 discrep:
+        // Wait: e=3, needed=1 -> need hits<e and hits_needed>0:
+        // e=3, discrep at {0(outside), 6(rank 1), 7(rank 0)}? That leaves rank 2 (finite).
+        // With bottom_d_has_known = false, fallback checks known[coord] at rank >= min_distance.
+        assert!(ws_i8.bottom_d_stamped);
+        let mut ws_known = Workspace::<i8>::new(8, 3, 2, true).unwrap();
+        ws_known.mrb_cols.copy_from_slice(&[0, 1, 2]);
+        ws_known.lrp_cols.copy_from_slice(&[3, 4, 5, 6, 7]);
+        ws_known
+            .order_idx
+            .copy_from_slice(&[0, 1, 2, 3, 4, 5, 6, 7]);
+        ws_known.mag_int.copy_from_slice(&[10, 9, 8, 7, 5, 4, 3, 2]);
+        ws_known.known[0] = true;
+        ws_known.best_flips.push(1); // coord 1 (outside bottom 4)
+        ws_known.d_best[0] = 1u64 << 4; // coord 7 (rank 0)
+        assert!(!certifies_ml_osd(&mut ws_known, InternalCost::Int(100), 4));
+    }
+
+    #[test]
+    fn f32_nibble_lut_early_exit_and_near_tie_exact_path() {
+        // h = 260 > 256 exercises passes_nibble_lut_f64 mid-word early exit and exact fallback.
+        let mut ws = Workspace::<f32>::new(264, 4, 2, true).unwrap();
+        ws.mrb_cols.copy_from_slice(&[0, 1, 2, 3]);
+        for b in 0..260 {
+            ws.lrp_cols[b] = 4 + b;
+            ws.lrp_mag_f32[b] = 1.0;
+        }
+        ws.mag_f32.fill(1.0);
+        ws.use_lut_f64 = true;
+        ws.f64_slack = f64_sum_slack(100);
+        build_nibble_lut_f64(260, &ws.lrp_mag_f32, &mut ws.lut_f64);
+
+        let mut best_d = DyadicSum::ZERO;
+        best_d.add_f32(1.0);
+        ws.best_reject_thresh = dyadic_reject_thresh(&best_d, ws.f64_slack);
+        assert_eq!(dyadic_reject_thresh(&DyadicSum::ZERO, ws.f64_slack), 0.0);
+
+        // First word has 4 set bits => score 4.0 > 1.0 => early exit inside nibble LUT.
+        ws.d_cur.fill(0);
+        ws.d_cur[0] = 0b1111;
+        assert!(
+            evaluate_leaf_improvement(&ws, 260, 0, 0.0, InternalCost::Dyadic(best_d), true)
+                .is_none()
+        );
+
+        // Exact near-tie: 1.0 vs 1.0 + 2^-54 falls through LUT to exact DyadicSum.
+        let tiny = 2.0f32.powi(-54);
+        ws.lrp_mag_f32[0] = tiny;
+        build_nibble_lut_f64(260, &ws.lrp_mag_f32, &mut ws.lut_f64);
+        ws.cur_flips.push(0); // mrb_cols[0] has mag 1.0
+        ws.d_cur.fill(0);
+        ws.d_cur[0] = 1;
+        let improved =
+            evaluate_leaf_improvement(&ws, 260, 0, 1.0, InternalCost::Dyadic(best_d), true);
+        assert!(improved.is_none());
+
+        // Lower bound fast-prune vs exact sub_exact fallback.
+        ws.cur_flips.clear();
+        ws.prefix_lb_f64[0] = 0.0;
+        ws.prefix_lb_f64[1] = 0.5;
+        ws.prefix_lb_f64[2] = 1.0;
+        ws.prefix_lb_dyadic[0] = DyadicSum::ZERO;
+        let mut s1 = DyadicSum::ZERO;
+        s1.add_f32(0.5);
+        let mut s2 = s1;
+        s2.add_f32(0.5);
+        ws.prefix_lb_dyadic[1] = s1;
+        ws.prefix_lb_dyadic[2] = s2;
+        assert!(!lower_bound_ge_best(
+            0,
+            0.0,
+            &ws,
+            0,
+            1,
+            InternalCost::Dyadic(best_d)
+        ));
+        assert!(lower_bound_ge_best(
+            0,
+            0.0,
+            &ws,
+            0,
+            2,
+            InternalCost::Dyadic(best_d)
+        ));
+        assert!(prefix_lb_ge_best(&ws, 2, InternalCost::Dyadic(best_d)));
+        assert!(!prefix_lb_ge_best(&ws, 1, InternalCost::Dyadic(best_d)));
+    }
+
+    #[test]
+    fn ple_oracle_endpoints_cover_empty_zero_and_full_codes() {
+        let mut out = [0u8; 1];
+
+        // n == 0
+        let empty = BitMatrix::zeros(0, 0).unwrap();
+        let rep0 =
+            decode_bits_ple_oracle::<i8>(&empty, false, 0, &[], &mut out, Limits::unbounded())
+                .unwrap();
+        assert_eq!(rep0.termination, Termination::CertifiedMl);
+        assert!(rep0.certified_ml);
+
+        // k == 0 (empty generator) ok + EmptySupport
+        let zero_g = BitMatrix::zeros(0, 4).unwrap();
+        let rep_z = decode_bits_ple_oracle(
+            &zero_g,
+            false,
+            0,
+            &[-3i8, 2, -1, 4],
+            &mut out,
+            Limits::unbounded(),
+        )
+        .unwrap();
+        assert_eq!(rep_z.score, Score::Integer(4));
+        assert_eq!(out[0], 0);
+        assert_eq!(
+            decode_bits_ple_oracle(
+                &zero_g,
+                false,
+                0,
+                &[5i8, -<i8 as Llr>::INFINITY, 1, 2],
+                &mut out,
+                Limits::unbounded(),
+            )
+            .unwrap_err(),
+            Error::EmptySupport { coordinate: 1 }
+        );
+
+        // k == n (empty parity-check)
+        let full_h = BitMatrix::zeros(0, 4).unwrap();
+        let rep_f = decode_bits_ple_oracle(
+            &full_h,
+            true,
+            4,
+            &[-3i8, 4, -5, 6],
+            &mut out,
+            Limits::unbounded(),
+        )
+        .unwrap();
+        assert_eq!(rep_f.score, Score::Integer(0));
+        assert_eq!(out[0], 0b0101);
+        assert!(rep_f.certified_ml);
+    }
 }
