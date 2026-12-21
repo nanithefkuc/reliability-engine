@@ -23,11 +23,11 @@ The minimum supported Rust version is `1.93` (edition `2024`).
 
 ```toml
 [dependencies]
-reliability-engine = "=0.1.0"
-fgf = "=4.5.0"
-gfm = "=2.2.3"
-linear-code = "=0.2.0"
-softmetric = "=0.1.0"
+reliability-engine = "0.1.0"
+fgf = "4.5.0"
+gfm = "2.2.3"
+linear-code = "0.2.0"
+softmetric = "0.1.0"
 ```
 
 Setting `default-features = false` selects the `#![no_std]` + `alloc` build.
