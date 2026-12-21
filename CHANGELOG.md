@@ -6,37 +6,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-### Changed
-
-- `reliability_engine::metric`: added `ingest_partial` with small-`k` insertion
-  top-`k` selection (`select_top_small`), partial prefix partitioning
-  (`partition_and_sort_prefix`), lazy full-order completion (`ensure_full_order`),
-  and chunked `u64` / `u8` mismatch scanning (`visit_mismatches`) in `score_candidate`
-  and `certifies_ml`.
-- `reliability_engine::chase`: updated `BinaryDecoder` to ingest only the
-  needed least-reliable positions, drive `AllSubsets` patterns with bitmask
-  trailing-zero Gray schedules when `p <= 63`, and copy precomputed hard `Gf1`
-  vectors directly from cache. See [BENCHMARKS.md](BENCHMARKS.md) for updated
-  locked measurements.
-- `reliability_engine::osd` (`#4`): added an error-bounded `f64` pre-filter
-  (live-byte/nibble LUT when leaf budgets warrant it, direct `f64` bit-scan
-  otherwise) ahead of exact `f32` `DyadicSum` leaf scoring and pruning,
-  restricted integer and `f64` LUT builds to live bytes/nibbles (`h.div_ceil(8)`
-  / `h.div_ceil(4)`), shrank DFS `StackFrame` cost tracking, and replaced linear
-  lower-bound scans in `lower_bound_ge_best` and `certifies_ml_osd` with `O(1)`
-  prefix-sum bounds (`DyadicSum::sub_exact` and non-generic `O(e)` bottom-`d`
-  rank intersection helpers with exact fallback). Retained
-  `gfm::dense::Ple<Gf256Aes>` (`unit_char2` fast-path) over
-  `gfm::bits::Ple::redecompose` pending upstream `nanithefkuc/gfm#74`.
-- `reliability_engine::chase` & `reliability_engine::gmd` (`#5`): added
-  single-pass partial top-`p` ingest (`QaryObsCache::ingest_partial_prefix`)
-  with deferred full coordinate sorting (`ensure_full_order`) for q-ary Chase
-  and GMD, and added duplicate-candidate rescoring skips matching the current
-  incumbent (or prior failed-Forney word) in `QaryDecoder` and the shared GMD
-  decoding loop. See [BENCHMARKS.md](BENCHMARKS.md) for paired native
-  measurements.
-
-## [0.1.0] - Unreleased
+## [0.1.0] - 2026-12-21
 
 ### Added
 
@@ -68,3 +38,33 @@ All notable changes to this project are documented here. The format follows
 - `reliability_engine::internals`: feature-gated route selection, unpruned
   search, MRB snapshot inspection, bit-domain `gfm::bits::Ple` oracle,
   exhaustive binary ML reference, and `dyadic_sum_f32` verification helpers.
+
+### Changed
+
+- `reliability_engine::metric`: added `ingest_partial` with small-`k` insertion
+  top-`k` selection (`select_top_small`), partial prefix partitioning
+  (`partition_and_sort_prefix`), lazy full-order completion (`ensure_full_order`),
+  and chunked `u64` / `u8` mismatch scanning (`visit_mismatches`) in `score_candidate`
+  and `certifies_ml`.
+- `reliability_engine::chase`: updated `BinaryDecoder` to ingest only the
+  needed least-reliable positions, drive `AllSubsets` patterns with bitmask
+  trailing-zero Gray schedules when `p <= 63`, and copy precomputed hard `Gf1`
+  vectors directly from cache. See [BENCHMARKS.md](BENCHMARKS.md) for updated
+  locked measurements.
+- `reliability_engine::osd` (`#4`): added an error-bounded `f64` pre-filter
+  (live-byte/nibble LUT when leaf budgets warrant it, direct `f64` bit-scan
+  otherwise) ahead of exact `f32` `DyadicSum` leaf scoring and pruning,
+  restricted integer and `f64` LUT builds to live bytes/nibbles (`h.div_ceil(8)`
+  / `h.div_ceil(4)`), shrank DFS `StackFrame` cost tracking, and replaced linear
+  lower-bound scans in `lower_bound_ge_best` and `certifies_ml_osd` with `O(1)`
+  prefix-sum bounds (`DyadicSum::sub_exact` and non-generic `O(e)` bottom-`d`
+  rank intersection helpers with exact fallback). Retained
+  `gfm::dense::Ple<Gf256Aes>` (`unit_char2` fast-path) over
+  `gfm::bits::Ple::redecompose` pending upstream `nanithefkuc/gfm#74`.
+- `reliability_engine::chase` & `reliability_engine::gmd` (`#5`): added
+  single-pass partial top-`p` ingest (`QaryObsCache::ingest_partial_prefix`)
+  with deferred full coordinate sorting (`ensure_full_order`) for q-ary Chase
+  and GMD, and added duplicate-candidate rescoring skips matching the current
+  incumbent (or prior failed-Forney word) in `QaryDecoder` and the shared GMD
+  decoding loop. See [BENCHMARKS.md](BENCHMARKS.md) for paired native
+  measurements.
